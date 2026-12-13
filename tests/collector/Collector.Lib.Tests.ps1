@@ -60,15 +60,22 @@ Describe 'New-WaRunDirectory' {
             $ownerSec = New-Object System.Security.AccessControl.DirectorySecurity
             $ownerSec.SetOwner($me)
             Set-Acl -LiteralPath $script:Planted -AclObject $ownerSec
+            $plantedOwner = (Get-Acl -LiteralPath $script:Planted).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+            $script:WaAdminSids | Should -Not -Contain $plantedOwner
         } else {
             Mock Get-Acl {
                 $sec = New-Object System.Security.AccessControl.DirectorySecurity
                 $sec.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-1001')))
                 return $sec
-            } -ParameterFilter { $LiteralPath -eq $script:Planted }
+            }
         }
         # The free-name check runs before the folder appears; the create call then finds it already there.
-        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:Planted }
+        # Unfiltered mock so it works on both Pester 5 and Pester 6 (Pester 6 throws on unmatched -ParameterFilter calls).
+        Mock Test-Path {
+            $p = if ($LiteralPath) { [string](@($LiteralPath)[0]) } else { [string](@($Path)[0]) }
+            if ($p -eq $script:Planted) { return $false }
+            return ([System.IO.Directory]::Exists($p) -or [System.IO.File]::Exists($p))
+        }
         # Without the owner field, so the create call itself does not need elevation in this test.
         Mock New-WaAdminDirectorySecurity { New-Object System.Security.AccessControl.DirectorySecurity }
         { New-WaRunDirectory -OutDir $out -RunName 'H_1' -Elevated $true } | Should -Throw '*created or changed by another program*'
