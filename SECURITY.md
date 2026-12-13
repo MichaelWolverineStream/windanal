@@ -5,7 +5,7 @@
 Please **do not** report security vulnerabilities through public GitHub issues.
 
 Instead, report them privately using GitHub's **Private Vulnerability Reporting** (Security Advisories) at:
-<https://github.com/michaelwolverinestream/windanal/security/advisories/new>
+<https://github.com/MichaelWolverineStream/windanal/security/advisories/new>
 
 Include as much detail as possible to reproduce the issue (affected script or module, PowerShell/Python/OS version, and minimal reproduction steps).
 

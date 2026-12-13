@@ -41,7 +41,7 @@ parses JSON. Only open data files you trust: a file placed in `dashboard\data\` 
 
 ```powershell
 # 1. Clone and set up (once)
-git clone https://github.com/michaelwolverinestream/windanal.git
+git clone https://github.com/MichaelWolverineStream/windanal.git
 cd windanal
 python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
