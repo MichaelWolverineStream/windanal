@@ -67,11 +67,13 @@ test('parseDataText accepts .json and the .js variant; validate checks schema_ve
   const a = WA.parseDataText(jsonText), b = WA.parseDataText(jsText);
   assert.strictEqual(a.host.name, 'DEMO-PC');
   assert.strictEqual(b.host.name, 'DEMO-PC');
+  assert.strictEqual(a.schema_version, 2);
   assert.strictEqual(WA.validate(a).ok, true);
-  const bad = WA.validate(Object.assign({}, a, { schema_version: 2 }));
+  assert.strictEqual(WA.validate(Object.assign({}, a, { schema_version: 1 })).ok, true, 'files from before the summary page still load');
+  const bad = WA.validate(Object.assign({}, a, { schema_version: 3 }));
   assert.strictEqual(bad.ok, false);
   assert.ok(/schema_version/.test(bad.error));
-  assert.strictEqual(WA.validate({ schema_version: 1 }).ok, false);
+  assert.strictEqual(WA.validate({ schema_version: 2 }).ok, false);
   assert.strictEqual(WA.validate(null).ok, false);
   assert.strictEqual(WA.load(Object.assign({}, a, { schema_version: 9 })).ok, false);
 });
@@ -141,14 +143,23 @@ test('filterFindings: severity, category, time overlap', () => {
 
 test('new optional sections are present in the sample, and data without them still loads', () => {
   assert.ok(data.rules && data.rules.brute_force && data.rules.brute_force.next_steps.length);
+  assert.ok(data.rules.brute_force.plain && data.rules.brute_force.plain.check.length);
+  assert.ok(data.summary && data.summary.items.length && data.summary.usual_use.sentences.length);
+  assert.ok(Object.keys(data.glossary).length >= 5);
   assert.ok(Object.keys(data.event_details).length >= 30);
   assert.ok(Object.keys(data.process_trees).length >= 1);
   assert.ok(data.findings.every((f) => f.score_parts));
-  ['attack.js', 'investigate.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(root, 'dashboard', 'js', f), 'utf8'), ctx, { filename: f }));
+  ['attack.js', 'investigate.js', 'views/summary.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(root, 'dashboard', 'js', f), 'utf8'), ctx, { filename: f }));
+  assert.strictEqual(WA.defaultView(), 'summary', 'the plain summary is the start page');
   const legacy = JSON.parse(jsonText);
-  delete legacy.event_details; delete legacy.rules; delete legacy.process_trees;
+  delete legacy.event_details; delete legacy.rules; delete legacy.process_trees; delete legacy.summary; delete legacy.glossary;
+  legacy.schema_version = 1;
+  legacy.activity.active_hours = { start: 8, end: 18, coverage: 0.95, source: 'learned' };
+  delete legacy.activity.usual_hours;
   legacy.findings.forEach((f) => { delete f.score_parts; delete f.indicators; delete f.occurrences; });
   assert.strictEqual(WA.load(legacy).ok, true);
+  assert.strictEqual(WA.defaultView(), 'overview', 'older files without a summary start on the overview');
+  assert.strictEqual(WA.inv.hourClass(3, legacy.activity), 'rare');
   const f = legacy.findings.find((x) => x.evidence.filter((e) => e.type === 'event').length > 1);
   const times = f.evidence.filter((e) => e.type === 'event').map((e) => WA.events.value('t', WA.events.indexOfKey(e.key)));
   const w = WA.windowMs(), s = WA.inv.occurrenceSeries(f, times, w.start, w.end - 1);

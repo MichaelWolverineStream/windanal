@@ -26,6 +26,7 @@
       {"type": "integer", "minimum": 0, "maximum": 6},
       {"type": "integer", "minimum": 0, "maximum": 23},
       {"type": "number", "minimum": 0}], "minItems": 3, "maxItems": 3}},
+    "hours": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 23}, "uniqueItems": true},
     "evidence": {
       "type": "object",
       "required": ["type", "key"],
@@ -37,7 +38,7 @@
     }
   },
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "generated_utc": {"$ref": "#/$defs/ts"},
     "generator": {"type": "object", "required": ["name", "version"]},
     "host": {"type": "object", "required": ["name"]},
@@ -102,13 +103,22 @@
     },
     "activity": {
       "type": "object",
-      "required": ["heatmap", "active_hours", "daily", "top_apps", "networks"],
+      "required": ["heatmap", "usual_hours", "daily", "top_apps", "networks"],
       "properties": {
         "heatmap": {"type": "object", "required": ["metric", "values"], "properties": {"values": {"$ref": "#/$defs/heat"}}},
-        "active_hours": {"type": "object", "required": ["start", "end", "coverage", "source"],
-          "properties": {"start": {"type": "integer", "minimum": 0, "maximum": 23},
-                         "end": {"type": "integer", "minimum": 0, "maximum": 24},
-                         "source": {"enum": ["learned", "fixed"]}}},
+        "usual_hours": {"type": "object",
+          "required": ["source", "share_by_hour", "days_by_hour", "days_observed", "usual", "occasional", "rare",
+                       "enough_data", "thresholds"],
+          "properties": {
+            "source": {"enum": ["learned", "fixed"]},
+            "share_by_hour": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "number", "minimum": 0, "maximum": 1}},
+            "days_by_hour": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer", "minimum": 0}},
+            "days_observed": {"type": "integer", "minimum": 0},
+            "usual": {"$ref": "#/$defs/hours"},
+            "occasional": {"$ref": "#/$defs/hours"},
+            "rare": {"$ref": "#/$defs/hours"},
+            "enough_data": {"type": "boolean"},
+            "thresholds": {"type": "object"}}},
         "daily": {"type": "array", "items": {
           "type": "object", "required": ["date", "first_activity_utc", "last_activity_utc", "active_minutes", "segments"],
           "properties": {
@@ -263,8 +273,42 @@
           "title": {"type": "string"}, "summary": {"type": "string"},
           "false_positives": {"type": "array", "items": {"type": "string"}},
           "next_steps": {"type": "array", "items": {"type": "string"}},
-          "needs": {"type": "array", "items": {"type": "string"}}
+          "needs": {"type": "array", "items": {"type": "string"}},
+          "plain": {"type": "object", "required": ["one", "many", "why", "fine", "check"],
+            "properties": {"one": {"type": "string"}, "many": {"type": "string"}, "why": {"type": "string"},
+                           "fine": {"type": "string"}, "check": {"type": "array", "items": {"type": "string"}}}}
         }}
+    },
+    "glossary": {"type": "object", "additionalProperties": {"type": "string"}},
+    "summary": {
+      "type": "object",
+      "required": ["headline", "usual_use", "items", "hidden", "windanal", "blind_spots", "levels"],
+      "properties": {
+        "headline": {"type": "string"},
+        "period": {"type": "string"},
+        "usual_use": {"type": "object",
+          "required": ["days_used", "days_total", "usual_hours", "usual_text", "enough_data", "sentences"],
+          "properties": {
+            "days_used": {"$ref": "#/$defs/count"}, "days_total": {"$ref": "#/$defs/count"},
+            "usual_hours": {"$ref": "#/$defs/hours"}, "usual_text": {"type": "string"},
+            "enough_data": {"type": "boolean"}, "sentences": {"type": "array", "items": {"type": "string"}},
+            "top_apps": {"type": "array", "items": {"type": "object", "required": ["name", "app"]}},
+            "networks": {"type": "array", "items": {"type": "object", "required": ["name", "kind"]}}}},
+        "items": {"type": "array", "items": {"type": "object",
+          "required": ["level", "level_text", "rule", "title", "what", "when", "count", "findings", "why", "fine", "check"],
+          "properties": {
+            "level": {"enum": ["check", "look", "routine", "info"]},
+            "title": {"type": "string"}, "what": {"type": "string"}, "when": {"type": "string"},
+            "t_start": {"$ref": "#/$defs/ts_or_null"}, "t_end": {"$ref": "#/$defs/ts_or_null"},
+            "count": {"type": "integer", "minimum": 1},
+            "findings": {"type": "array", "items": {"type": "string", "pattern": "^F\\d{4,}$"}},
+            "started_by": {"$ref": "#/$defs/s"}, "seen": {"$ref": "#/$defs/s"},
+            "why": {"type": "string"}, "fine": {"type": "string"}, "check": {"type": "array", "items": {"type": "string"}}}}},
+        "hidden": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+        "windanal": {"anyOf": [{"type": "null"}, {"type": "object", "required": ["text", "events"]}]},
+        "blind_spots": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+        "levels": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
     },
     "process_trees": {
       "type": "object",

@@ -24,7 +24,9 @@
             "name": {"const": "windanal-collector"},
             "version": {"type": "string"},
             "ps_version": {"type": "string"},
-            "ps_edition": {"type": "string"}
+            "ps_edition": {"type": "string"},
+            "pid": {"type": "integer", "description": "process id of the collector run (windanal's own activity)"},
+            "repo_root": {"type": "string", "description": "folder holding collector\\ (windanal's own scripts)"}
           }
         },
         "host": {
@@ -108,7 +110,20 @@
             }
           }
         },
-        "duration_seconds": {"type": "number", "minimum": 0}
+        "duration_seconds": {"type": "number", "minimum": 0},
+        "history": {
+          "type": "object",
+          "description": "earlier windanal activity on this machine (empty in -EvtxPath mode)",
+          "properties": {
+            "collections": {"type": "array", "items": {"type": "object", "properties": {
+              "start_utc": {"$ref": "#/$defs/str_or_null"},
+              "duration_seconds": {"type": ["number", "null"]},
+              "pid": {"type": ["integer", "null"]}}}},
+            "telemetry": {"type": "array", "items": {"type": "object", "properties": {
+              "created_utc": {"$ref": "#/$defs/str_or_null"},
+              "file": {"type": "string"}}}}
+          }
+        }
       }
     },
 

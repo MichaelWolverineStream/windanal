@@ -168,6 +168,12 @@ try {
     }
     $telemetry = Get-WaTelemetry -ChannelEntries $channelEntries -LiveMode (-not $evtxMode) -SrumResult $srum
 
+    # ------------------------------------------------------------ windanal's own earlier runs (live logs only)
+    $history = [ordered]@{ collections = @(); telemetry = @() }
+    if (-not $evtxMode) {
+        $history = Get-WaWindanalHistory -OutDir $OutDir -TelemetryDir (Join-Path $repoRoot 'output\telemetry') -ExcludeRunDir $runDir
+    }
+
     # ------------------------------------------------------------ manifest
     $duration = [math]::Round(((Get-Date) - $scriptStart).TotalSeconds, 2)
     $snapEntries = @()
@@ -176,7 +182,7 @@ try {
     }
     $manifest = [ordered]@{
         schema_version   = 1
-        collector        = [ordered]@{ name = 'windanal-collector'; version = $collectorVersion; ps_version = $PSVersionTable.PSVersion.ToString(); ps_edition = [string]$PSVersionTable.PSEdition }
+        collector        = [ordered]@{ name = 'windanal-collector'; version = $collectorVersion; ps_version = $PSVersionTable.PSVersion.ToString(); ps_edition = [string]$PSVersionTable.PSEdition; pid = $PID; repo_root = $repoRoot }
         host             = $hostInfo
         timezone         = $tzInfo
         collected_utc    = (Format-WaUtc $scriptStart)
@@ -193,6 +199,7 @@ try {
         snapshots        = [object[]]$snapEntries
         errors           = $script:WaErrors.ToArray()
         duration_seconds = $duration
+        history          = $history
     }
     Write-WaJsonFile -Path (Join-Path $runDir 'manifest.json') -Object $manifest
 

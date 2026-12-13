@@ -77,11 +77,27 @@ def test_new_scheduled_task_grading(name, content, severity):
     assert f.rule == "new_scheduled_task" and f.entity == name and f.severity == severity
 
 
-def test_new_scheduled_task_deleted_within_24h_is_high_but_not_later():
+def test_new_scheduled_task_deleted_within_24h_is_noted_but_not_raised():
     quick = make_ctx([_task("\\T", "x"), _task("\\T", ts="2026-12-13T20:00:00Z", event_id=4699)])
-    assert rules.new_scheduled_tasks(quick)[0].severity == "high"
+    (f,) = rules.new_scheduled_tasks(quick)
+    assert f.severity == "medium" and "deleted again within 24 h" in f.why
     slow = make_ctx([_task("\\T", "x"), _task("\\T", ts="2026-12-14T11:00:00Z", event_id=4699)])
-    assert rules.new_scheduled_tasks(slow)[0].severity == "medium"
+    assert "deleted" not in rules.new_scheduled_tasks(slow)[0].why
+
+
+def test_new_scheduled_task_judges_the_action_not_the_xml_namespace():
+    # Windows' per-user tips tasks: COM handler, XML namespace URL, deleted minutes later
+    xml = ('<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/'
+           '2004/02/mit/task"><Actions Context="Author"><ComHandler><ClassId>{F47D8C53-0B74-4A66-959D-367710AB1F84}'
+           '</ClassId></ComHandler></Actions></Task>')
+    name = "\\SoftLanding\\S-1-5-21-1-2-3-1001\\ActionCenterTriggerTask-1"
+    (f,) = rules.new_scheduled_tasks(make_ctx([_task(name, xml), _task(name, ts="2026-12-13T10:05:00Z", event_id=4699)]))
+    assert f.severity == "info" and f.indicators[0]["name"] == "deleted again within 24 h"
+    third = xml.replace("<ComHandler><ClassId>{F47D8C53-0B74-4A66-959D-367710AB1F84}</ClassId></ComHandler>",
+                        "<Exec><Command>C:\\Program Files\\Vendor\\update.exe</Command><Arguments>/silent "
+                        "/url https://vendor.example/u</Arguments></Exec>")
+    (g,) = rules.new_scheduled_tasks(make_ctx([_task("\\VendorUpdate", third)]))
+    assert g.severity == "high"  # an URL in the *arguments* still counts
 
 
 def test_new_scheduled_task_no_creation_no_finding():
@@ -383,6 +399,30 @@ def test_ps_multipart_script_block_is_one_finding():
     assert len(rules.suspicious_powershell(make_ctx(other))) == 2  # different blocks stay separate
 
 
+def test_ps_only_powershell_processes_count_not_text_that_mentions_the_indicators():
+    grep = proc(DET, r"C:\Program Files\Git\usr\bin\grep.exe", parent=r"C:\Program Files\Git\bin\bash.exe",
+                cmdline=r'grep -n "Invoke-Expression\|iex \|-EncodedCommand" collector\x.ps1')
+    py = proc(DET, r"C:\Python312\python.exe", parent=r"C:\Windows\explorer.exe",
+              cmdline="python -c \"print('powershell -enc " + B64 + " mimikatz')\"")
+    cmd = proc(DET, r"C:\Windows\System32\cmd.exe", parent=r"C:\Windows\explorer.exe", cmdline=f"cmd /c powershell -enc {B64}")
+    assert rules.suspicious_powershell(make_ctx([grep, py, cmd])) == []  # cmd's child powershell has its own event
+    shell_run = ev(DET, "Microsoft-Windows-Shell-Core/Operational", "Microsoft-Windows-Shell-Core", 9707,
+                   {"Command": f"powershell -w hidden -enc {B64}"})
+    (f,) = rules.suspicious_powershell(make_ctx([shell_run]))
+    assert f.severity == "high"  # a Run-key command that *is* PowerShell, without .exe
+
+
+def test_ps_module_manifests_and_powershell_own_modules_are_not_execution():
+    manifest = ps_block(DET, "@{\n GUID = \"1DA87E53\"\n Author = \"PowerShell\"\n ModuleVersion = \"7.0\"\n"
+                             " CmdletsToExport = 'Invoke-Expression', 'Invoke-RestMethod'\n}", level=5, sbid="m")
+    own = ps_block(DET, "function Get-X { Invoke-RestMethod $u | Invoke-Expression }", level=5, sbid="o")
+    own["data"]["Path"] = r"C:\Program Files\PowerShell\7\Modules\Microsoft.PowerShell.Utility\x.psm1"
+    mine = ps_block(DET, "function Get-X { Invoke-RestMethod $u | Invoke-Expression }", level=5, sbid="u")
+    mine["data"]["Path"] = r"C:\Users\alice\Downloads\x.ps1"
+    (f,) = rules.suspicious_powershell(make_ctx([manifest, own, mine]))
+    assert f.severity == "high" and f.count == 1
+
+
 # ---------------------------------------------------------------------------------------------
 # LOLBins / Office
 # ---------------------------------------------------------------------------------------------
@@ -469,15 +509,21 @@ def test_devices_and_drivers_quiet():
     assert rules.devices_and_drivers(make_ctx([ev(DET, SYS, "EventLog", 6005)])) == []
 
 
-def test_brute_force_local_failures_are_medium_and_keyed_by_process():
+def test_brute_force_local_failures_are_keyed_by_process_and_graded_by_who_asked():
     edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
     t0 = pd.Timestamp(DET)
     fails = [sec(t0 + pd.Timedelta(seconds=10 * i), 4625,
                  {"LogonType": "2", "ProcessName": edge, "Status": "0xc000006d", "SubStatus": "0xc000006a"})
              for i in range(12)]
     (f,) = rules.brute_force(make_ctx(fails))
-    assert (f.severity, f.entity, f.title) == ("medium", "msedge.exe (local)", "Repeated failed local logons")
-    assert "logon type 2; wrong password" in f.why and "requested locally by msedge.exe" in f.why
+    assert (f.severity, f.entity, f.title) == ("low", "msedge.exe (local)", "msedge.exe password/PIN prompts failed repeatedly")
+    assert "msedge.exe asked for a Windows password or PIN 12 times" in f.why and "(wrong password)" in f.why
+    # the lock screen / UAC: someone typing at this PC
+    lock = [sec(t0 + pd.Timedelta(seconds=10 * i), 4625,
+                {"LogonType": "2", "ProcessName": r"C:\Windows\System32\svchost.exe", "Status": "0xc000006d",
+                 "SubStatus": "0xc000006a"}) for i in range(12)]
+    (g,) = rules.brute_force(make_ctx(lock))
+    assert (g.severity, g.title) == ("medium", "Repeated failed sign-ins at this PC")
     # a remote source in the same burst is still keyed (and graded) on its own
     (r,) = rules.brute_force(make_ctx(_fails(10, 30)))
     assert r.severity == "high" and "203.0.113.9" == r.entity
@@ -515,6 +561,7 @@ def test_defender_detection_reports_remediation():
     det = {"Threat Name": "Trojan:Win32/Y", "Path": r"CmdLine:_C:\x\bash.exe -c something"}
     done = _def(1117, {**det, "Action Name": "Remove", "Error Code": "0x00000000"})
     (f,) = by_rule(rules.defender(make_ctx([_def(1116, det), done])), "av_detection")
-    assert f.count == 1 and "in CmdLine:_C:\\x\\bash.exe" in f.why and "action: Remove (succeeded)" in f.why
+    assert f.count == 1 and "flagged a command run by bash.exe (C:\\x\\bash.exe -c something)" in f.why
+    assert "action: Remove (succeeded)" in f.why
     (g,) = by_rule(rules.defender(make_ctx([_def(1116, det)])), "av_detection")
     assert "No remediation event follows" in g.why

@@ -53,7 +53,7 @@ def clean(tmp_path_factory):
 
 def test_outputs_exist_and_validate(anomalous):
     src, out, _ = anomalous
-    for name in ("dashboard_data.json", "dashboard_data.js", "events.parquet", "findings.json", "findings.csv"):
+    for name in ("dashboard_data.json", "dashboard_data.js", "events.parquet", "findings.json", "findings.csv", "summary.html"):
         assert (out / name).is_file(), name
     assert (out / "dashboard_data.js").read_text(encoding="utf-8").startswith("window.WINDANAL_DATA = {")
     assert validate_path(out) == []
@@ -314,3 +314,5 @@ def test_rule_docs_match_documented_rules():
     for rule, d in docs.items():
         assert d["title"] and d["summary"] and d["next_steps"], rule
         assert set(d["needs"]) <= caps, (rule, set(d["needs"]) - caps)
+        p = d["plain"]  # the summary page needs every rule in plain words
+        assert p["one"] and p["many"] and p["why"] and p["fine"] and 1 <= len(p["check"]) <= 3, rule

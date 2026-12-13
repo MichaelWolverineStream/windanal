@@ -1,0 +1,20 @@
+# Plain one-sentence explanations of terms the dashboard cannot avoid (exported as dashboard_data.glossary).
+# Written for a PC owner, not a security analyst.
+version: 1
+terms:
+  Event log: Windows keeps diaries of what happens on the PC (sign-ins, programs started, errors); windanal reads them.
+  Service: A background program that Windows starts by itself, usually when the PC starts, often with full rights.
+  Scheduled task: An instruction to Windows to run a program at set times or events (at sign-in, daily, ...).
+  Autostart: A program that starts by itself when you sign in (Run key or Startup folder).
+  PowerShell: Windows' built-in scripting tool. Admins, installers and attackers all use it.
+  Encoded command: A PowerShell command written in an unreadable form (Base64). windanal decodes it for you.
+  Microsoft Defender: The antivirus built into Windows.
+  Firewall: Windows' gatekeeper for network connections into and out of the PC.
+  Driver: Software that runs inside Windows itself to talk to hardware; it has full control of the PC.
+  Sign-in: Logging on to Windows, at the keyboard or over the network (Remote Desktop, file sharing).
+  Remote Desktop: Controlling this PC from another computer over the network.
+  SRUM: A Windows database of how much each program used the network and the screen, hour by hour, for about 30-60 days.
+  Sysmon: An optional free Microsoft tool that logs program starts and network connections in more detail.
+  Personal folder: Folders you can write to without admin rights (Downloads, Desktop, AppData, Temp); malware likes them.
+  Signed: The program carries the publisher's digital signature, so you can see who made it and that it was not altered.
+  Usual hours: The hours in which this PC is used on many days, learned from the logs.

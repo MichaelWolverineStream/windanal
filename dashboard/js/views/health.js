@@ -172,7 +172,7 @@
   }
 
   WA.registerView({
-    id: 'health', title: 'Errors & health',
+    id: 'health', title: 'Errors & crashes',
     render: function (c, d) {
       var hl = d.health, days = d.window.days;
       var nProv = hl.by_provider.length, nNew = 0, nRec = 0;

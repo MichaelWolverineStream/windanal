@@ -1,10 +1,14 @@
 # Investigation reference for every detection rule (exported as dashboard_data.rules).
-# Keep in sync with the rule table in docs/detections.md (tests/test_rule_docs.py checks the ids).
+# Keep in sync with the rule table in docs/detections.md (tests/test_export.py checks the ids).
 #   title           short name shown in the dashboard
 #   summary         what the rule looks for and why it matters
 #   false_positives common benign causes
 #   next_steps      what to check next, in order
 #   needs           capabilities.items keys the rule depends on (the dashboard shows their status)
+#   plain           the same for the summary page, in plain words for a PC owner (no jargon, no event ids):
+#     one / many    item title for one finding / for {n} grouped findings ({short} = short entity name)
+#     why           why it can matter          fine   why it is often harmless
+#     check         1-3 things to check
 version: 1
 rules:
   log_cleared:
@@ -18,6 +22,14 @@ rules:
       - Look at what happened just before the clear in other logs (Context tab); attackers clear logs after acting.
       - Check whether other logs were cleared at the same time.
     needs: [security_log]
+    plain:
+      one: "A Windows event log was wiped: {short}"
+      many: "{n} Windows event logs were wiped"
+      why: "Wiping a log erases the record of what happened before. Intruders do this to cover their tracks."
+      fine: "You or a cleanup tool may have cleared it on purpose."
+      check:
+        - "Did you or a cleanup tool clear logs at that time?"
+        - "Look at what happened just before in the other logs."
   audit_policy_change:
     title: Audit policy changed
     summary: The audit policy was changed (4719). Turning auditing off can blind later detection.
@@ -28,6 +40,13 @@ rules:
       - Check which subcategories changed and whether auditing was reduced or increased.
       - Correlate with Group Policy processing or software installs at the same time.
     needs: [security_log]
+    plain:
+      one: "Windows logging settings were changed"
+      many: "Windows logging settings were changed {n} times"
+      why: "Turning logging down means later activity is no longer recorded."
+      fine: "Security and monitoring tools change these settings on purpose."
+      check:
+        - "Did you change logging settings or install security software at that time?"
   eventlog_stopped:
     title: Event logging stopped
     summary: The event log service or Sysmon stopped without a shutdown, boot or sleep nearby.
@@ -38,6 +57,13 @@ rules:
       - Check for a Sysmon install/upgrade (software category) around the same time.
       - Look for a gap in other logs right after the stop (Coverage view).
     needs: [security_log, sysmon]
+    plain:
+      one: "Event logging stopped while the PC was running"
+      many: "Event logging stopped {n} times while the PC was running"
+      why: "While logging is stopped, nothing is recorded."
+      fine: "Updating or reinstalling Sysmon or the logging service does this."
+      check:
+        - "Was Sysmon or other monitoring software being updated at that time?"
   time_change:
     title: System clock changed
     summary: The clock jumped by more than 10 minutes, set by something other than the time service. Timestamp manipulation can hide activity.
@@ -48,6 +74,14 @@ rules:
       - Check which program changed the time and under which user.
       - Treat event times around the change with care; compare with record IDs to order events.
     needs: [security_log]
+    plain:
+      one: "The PC clock was changed"
+      many: "The PC clock was changed {n} times"
+      why: "A changed clock makes event times unreliable and can be used to hide activity."
+      fine: "Fixing a wrong clock by hand, or a dead clock battery after a power cut."
+      check:
+        - "Did someone set the clock by hand?"
+        - "Treat times around the change with care."
   new_service:
     title: Service installed
     summary: A new Windows service was installed (7045/4697). Services run at boot with high privileges, a common persistence method.
@@ -59,6 +93,14 @@ rules:
       - Look at what was installed just before (Context tab) and which process installed the service.
       - Check whether the service is still present and running (Services view).
     needs: [security_log]
+    plain:
+      one: "New background service: {short}"
+      many: "{n} new background services were installed"
+      why: "Services start with Windows and run with high privileges, so malware likes to install one."
+      fine: "Installing or updating software and drivers adds services all the time; signed ones in Program Files are usually fine."
+      check:
+        - "Do you recognise the program and its publisher?"
+        - "Did you install or update something at that time?"
   new_scheduled_task:
     title: Scheduled task created
     summary: A scheduled task was registered (4698 / TaskScheduler 106). Tasks are a common persistence and execution method.
@@ -70,6 +112,14 @@ rules:
       - Check who registered the task and whether it was deleted again shortly after.
       - Check whether the task still exists (Services & persistence view).
     needs: [security_log, task_scheduler_log]
+    plain:
+      one: "New scheduled task: {short}"
+      many: "{n} new scheduled tasks were created"
+      why: "Scheduled tasks start programs automatically, so malware uses them to come back after a restart."
+      fine: "Windows and app updaters create tasks all the time."
+      check:
+        - "Do you recognise the program the task runs?"
+        - "Did you install something at that time?"
   wmi_persistence:
     title: WMI event subscription
     summary: A permanent WMI event subscription (filter + consumer) was registered or exists. Consumers that run commands or scripts survive reboots and are hard to spot.
@@ -80,6 +130,13 @@ rules:
       - Check the filter query to see what triggers it.
       - Remove unknown consumers only after preserving the evidence.
     needs: [sysmon]
+    plain:
+      one: "A hidden auto-start trigger (WMI subscription): {short}"
+      many: "{n} hidden auto-start triggers (WMI subscriptions)"
+      why: "WMI subscriptions can run commands automatically and are hard to see, a favourite hiding place for malware."
+      fine: "Some management and monitoring tools use them."
+      check:
+        - "Read the command it runs in the details and check whether you know the tool behind it."
   unsigned_driver:
     title: Unsigned driver loaded
     summary: Sysmon saw a kernel driver load without a valid signature. 64-bit Windows normally refuses these unless test signing or a vulnerable-driver loader is involved.
@@ -90,6 +147,13 @@ rules:
       - Check the driver path, hash and whether the file still exists.
       - Look for the process that installed or loaded it (Context tab).
     needs: [sysmon]
+    plain:
+      one: "A driver without a valid signature was loaded: {short}"
+      many: "{n} drivers without a valid signature were loaded"
+      why: "Drivers run inside Windows itself; Windows normally refuses unsigned ones."
+      fine: "Old hardware drivers or developer test setups."
+      check:
+        - "Do you know which device or program the driver belongs to?"
   remote_thread:
     title: Remote thread created
     summary: One process created a thread in another (Sysmon 8), a code-injection technique.
@@ -99,6 +163,13 @@ rules:
       - Check the source program's signer and path; allowlist known pairs.
       - Look at what the target process did afterwards (Process tree / Context).
     needs: [sysmon]
+    plain:
+      one: "A program injected code into another program: {short}"
+      many: "{n} cases of one program injecting code into another"
+      why: "Injecting code into another program is a way to hide inside a trusted process."
+      fine: "Game overlays, screen readers, debuggers and security software do this."
+      check:
+        - "Do you recognise the program that did it?"
   tool_named_pipe:
     title: Attack-tool named pipe
     summary: A named pipe matches the default name of a remote-execution, credential-dumping or C2 tool.
@@ -109,6 +180,13 @@ rules:
       - Check which process created or connected to the pipe.
       - Look for related logons from remote sources at the same time (Auth view).
     needs: [sysmon]
+    plain:
+      one: "A connection name used by hacking tools appeared: {short}"
+      many: "{n} connection names used by hacking tools appeared"
+      why: "Several remote-control and password-stealing tools use these names by default."
+      fine: "Remote-administration tools used on purpose use some of them too."
+      check:
+        - "Was anyone administering this PC remotely at that time?"
   sysmon_config_change:
     title: Sysmon configuration changed
     summary: Sysmon loaded a new configuration, which can reduce what is logged.
@@ -117,6 +195,13 @@ rules:
     next_steps:
       - Confirm the change was planned and compare the configuration file name with the expected one.
     needs: [sysmon]
+    plain:
+      one: "Sysmon monitoring settings changed"
+      many: "Sysmon monitoring settings changed {n} times"
+      why: "A changed configuration can reduce what Sysmon records."
+      fine: "Installing or updating Sysmon."
+      check:
+        - "Did you install or reconfigure Sysmon at that time?"
   suspicious_autorun:
     title: Suspicious autorun entry
     summary: A Run key or Startup folder entry (state at collection time) is unsigned, in a user-writable folder, or starts a script host.
@@ -126,6 +211,14 @@ rules:
       - Check the target file's signer and whether the file exists.
       - Search the Event explorer for the program name to see when it ran.
     needs: []
+    plain:
+      one: "A program starts automatically from an unusual place: {short}"
+      many: "{n} programs start automatically from unusual places"
+      why: "Programs that start automatically from personal folders, without a signature or through a script are how much malware stays on a PC."
+      fine: "Many everyday apps (chat, cloud storage, mouse and keyboard tools) install into your personal folder and start automatically."
+      check:
+        - "Do you recognise each program?"
+        - "If not, look up the file name and check its publisher."
   suspicious_service:
     title: Auto-start service with risky image
     summary: An auto-start service (state at collection time) runs an unsigned or user-writable binary, or a script host.
@@ -134,6 +227,13 @@ rules:
     next_steps:
       - Check the image's signer and path, and when the service was installed (Services view).
     needs: []
+    plain:
+      one: "A service starts a risky program: {short}"
+      many: "{n} services start risky programs"
+      why: "A service that runs an unsigned program, or one from a personal folder, gives that program high privileges at every start."
+      fine: "Some vendor updaters do this."
+      check:
+        - "Do you recognise the program and its publisher?"
   av_detection:
     title: Defender detection
     summary: Microsoft Defender detected a threat (1116) and possibly acted on it (1117).
@@ -144,6 +244,14 @@ rules:
       - Look at what ran just before the detection (Context / Process tree) to find the source.
       - Check whether the same threat was detected again later.
     needs: []
+    plain:
+      one: "Microsoft Defender detected a threat: {short}"
+      many: "Microsoft Defender detected {n} threats"
+      why: "Defender recognised something as malicious. Check what it was and whether it was removed."
+      fine: "Hacking tools, test files and some developer tools are flagged on purpose, and text that only looks like an attack (for example in a command you ran) can trigger it too."
+      check:
+        - "Read what was detected and whether Defender removed it."
+        - "Think about what you were doing at that time."
   av_disabled:
     title: Defender protection disabled
     summary: Defender real-time or antivirus protection was turned off (event or current state).
@@ -154,6 +262,14 @@ rules:
       - Check who disabled it and whether it was turned back on.
       - Review program executions while protection was off.
     needs: []
+    plain:
+      one: "Microsoft Defender protection was turned off"
+      many: "Microsoft Defender protection was turned off {n} times"
+      why: "Without protection, malware is not blocked."
+      fine: "Another antivirus took over, or it was turned off briefly on purpose."
+      check:
+        - "Is protection on now?"
+        - "Did you or another antivirus turn it off?"
   av_config_change:
     title: Defender configuration changed
     summary: Defender settings changed in a way that weakens protection (exclusion added, feature disabled, or tamper protection blocked a change).
@@ -164,6 +280,13 @@ rules:
       - Read the changed setting in the evidence (old and new value).
       - Check whether the exclusion covers a user-writable folder or whole drive.
     needs: []
+    plain:
+      one: "Microsoft Defender settings were weakened: {short}"
+      many: "Microsoft Defender settings were weakened {n} times"
+      why: "Excluded places and switched-off features are where malware is not scanned."
+      fine: "Developers exclude build folders; some tools add exclusions."
+      check:
+        - "Do you know why this change was made?"
   av_feature_failure:
     title: Defender feature failure
     summary: A Defender real-time protection feature hit an error, so protection is degraded.
@@ -172,6 +295,13 @@ rules:
     next_steps:
       - Check whether the error repeats and whether protection is on now (Defender status).
     needs: []
+    plain:
+      one: "A Microsoft Defender protection feature failed"
+      many: "Microsoft Defender protection features failed {n} times"
+      why: "Protection may have been weaker while the feature was not working."
+      fine: "Usually a short glitch during an update or restart."
+      check:
+        - "Check that Windows Security shows protection as on."
   av_exclusions_present:
     title: Defender exclusions configured
     summary: Defender exclusions exist at collection time. Broad exclusions are a hiding place for malware.
@@ -180,6 +310,13 @@ rules:
     next_steps:
       - Review each excluded path, process and extension; remove ones nobody can explain.
     needs: []
+    plain:
+      one: "Microsoft Defender skips some files or folders"
+      many: "Microsoft Defender skips some files or folders"
+      why: "Excluded places are not scanned, so malware there is not found."
+      fine: "Developer, game and backup folders are often excluded on purpose."
+      check:
+        - "Go through the list and remove exclusions you cannot explain."
   firewall_disabled:
     title: Firewall disabled
     summary: A Windows Firewall profile was turned off (event or current state).
@@ -189,6 +326,13 @@ rules:
     next_steps:
       - Check who changed it and on which profile; look at inbound connections afterwards.
     needs: []
+    plain:
+      one: "Windows Firewall was turned off"
+      many: "Windows Firewall was turned off {n} times"
+      why: "Without the firewall, other computers on the network can reach programs on this PC."
+      fine: "Another firewall took over, or it was turned off briefly for troubleshooting."
+      check:
+        - "Is the firewall on now?"
   firewall_inbound_allow:
     title: Inbound firewall rule added
     summary: An inbound allow rule was added for a user-writable program, by a command-line tool, or opening a port.
@@ -198,6 +342,13 @@ rules:
       - Check the program and port the rule opens, and whether it is still present.
       - Look for inbound connections to that port (Network view).
     needs: [firewall_logging]
+    plain:
+      one: "A firewall rule now lets others connect in: {short}"
+      many: "{n} firewall rules now let others connect in"
+      why: "Inbound rules open the PC to connections from the network."
+      fine: "Games, chat and file-sharing apps ask for this."
+      check:
+        - "Do you recognise the program the rule is for?"
   suspicious_listener:
     title: Suspicious network listener
     summary: A process from an unsigned or user-writable binary listens on a non-loopback address (state at collection time).
@@ -206,6 +357,13 @@ rules:
     next_steps:
       - Check the binary's signer and path, and whether the firewall allows the port.
     needs: []
+    plain:
+      one: "A program from a risky location accepts network connections: {short}"
+      many: "{n} programs from risky locations accept network connections"
+      why: "An unsigned program, or one in a personal folder, that waits for connections could be a backdoor."
+      fine: "Games, development servers and peer-to-peer apps do this."
+      check:
+        - "Do you recognise the program?"
   brute_force:
     title: Password guessing
     summary: Many failed logons in a short time from one source. A success afterwards from the same source is more serious.
@@ -216,6 +374,14 @@ rules:
       - Check the source address and the failure reason (bad password vs unknown user).
       - Look for a successful logon from the same source afterwards (Auth view).
     needs: [security_log]
+    plain:
+      one: "Repeated failed sign-ins: {short}"
+      many: "{n} bursts of failed sign-ins"
+      why: "Many wrong passwords in a short time can be someone guessing."
+      fine: "An app retrying a saved wrong password, or simply mistyping."
+      check:
+        - "Did you or someone at the PC mistype the password at that time?"
+        - "Was an app asking for your password or PIN?"
   account_lockout:
     title: Account locked out
     summary: An account was locked out after repeated failures (4740).
@@ -224,6 +390,13 @@ rules:
     next_steps:
       - Find the caller computer in the evidence and check failed logons from it.
     needs: [security_log]
+    plain:
+      one: "An account was locked after too many wrong passwords: {short}"
+      many: "{n} accounts were locked after too many wrong passwords"
+      why: "Lockouts happen after repeated wrong passwords, which can be guessing."
+      fine: "An old saved password on another device."
+      check:
+        - "Did someone mistype the password repeatedly?"
   account_created:
     title: Local account created
     summary: A local account was created (4720). Attackers create accounts for persistence.
@@ -232,6 +405,13 @@ rules:
     next_steps:
       - Check who created it and whether it was added to a privileged group.
     needs: [security_log]
+    plain:
+      one: "A new user account was created: {short}"
+      many: "{n} new user accounts were created"
+      why: "Intruders create accounts so they can come back."
+      fine: "Setting up a new user, or software that creates its own account."
+      check:
+        - "Do you know this account?"
   privileged_group_add:
     title: Member added to privileged group
     summary: A member was added to Administrators, Remote Desktop Users, Remote Management Users or Backup Operators.
@@ -240,6 +420,13 @@ rules:
     next_steps:
       - Check who added whom, and what the new member did afterwards.
     needs: [security_log]
+    plain:
+      one: "An account was given administrator or remote-access rights: {short}"
+      many: "{n} accounts were given administrator or remote-access rights"
+      why: "Administrator or remote-access rights give full control of the PC."
+      fine: "Deliberate setup by you, or an installer adding its own account."
+      check:
+        - "Do you know who got these rights and why?"
   account_enabled:
     title: Account enabled
     summary: A disabled account was enabled (4722). Enabling the built-in Administrator or Guest is rare.
@@ -248,6 +435,13 @@ rules:
     next_steps:
       - Check who enabled it and whether it logged on afterwards.
     needs: [security_log]
+    plain:
+      one: "A disabled account was switched on: {short}"
+      many: "{n} disabled accounts were switched on"
+      why: "Switching on the built-in Administrator or Guest account is rare and opens a new way in."
+      fine: "Re-enabling an account on purpose."
+      check:
+        - "Did you switch this account on?"
   new_remote_source:
     title: New remote logon source
     summary: Logon or session events came from a network address first seen in the detection window.
@@ -257,6 +451,13 @@ rules:
       - Check whether the address is internal or public and which account it used.
       - Look at what the session did (Context tab).
     needs: [security_log, baseline]
+    plain:
+      one: "Sign-in from a new network address: {short}"
+      many: "Sign-ins from {n} new network addresses"
+      why: "A sign-in over the network from an address never seen before can be someone else connecting."
+      fine: "A new device at home, or a VPN with a new address."
+      check:
+        - "Do you know the device or network with this address?"
   off_hours_activity:
     title: Activity outside normal hours
     summary: Human activity (logon, unlock, user process, PowerShell) at hours that are rarely active on this machine.
@@ -267,6 +468,13 @@ rules:
       - Check whether the user was really present (presence strip, unlock events).
       - Look at what ran during that time (Context tab).
     needs: [security_log, baseline]
+    plain:
+      one: "PC used at an unusual time: {short}"
+      many: "PC used at unusual times on {n} occasions"
+      why: "Use at hours when this PC is normally idle can mean someone else used it."
+      fine: "A late night, an early start, travel, or a program that ran by itself."
+      check:
+        - "Were you or someone in your household using the PC then?"
   suspicious_powershell:
     title: Suspicious PowerShell
     summary: Command lines or script blocks contain indicators such as encoded commands, download cradles, Invoke-Expression, hidden windows or AMSI tampering.
@@ -278,6 +486,14 @@ rules:
       - Check the parent process (Process tree) to see what launched PowerShell.
       - Look for network connections or file writes right after (Context tab).
     needs: [cmdline_auditing, script_block_logging]
+    plain:
+      one: "A PowerShell command used options often seen in attacks"
+      many: "{n} PowerShell commands used options often seen in attacks"
+      why: "Hidden windows, encoded (unreadable) commands and downloading-and-running code are typical for malware that uses PowerShell."
+      fine: "Installers, updaters, developer tools and AI coding assistants run PowerShell like this all the time."
+      check:
+        - "Which program started it? (shown in the details)"
+        - "Read the decoded command in the details."
   powershell_autoflagged:
     title: Script blocks flagged by PowerShell
     summary: PowerShell's own keyword scan logged script blocks as warnings (4104) that matched none of windanal's indicators.
@@ -286,6 +502,13 @@ rules:
     next_steps:
       - Skim the script text for unfamiliar scripts.
     needs: [script_block_logging]
+    plain:
+      one: "PowerShell marked some scripts as worth a look"
+      many: "PowerShell marked some scripts as worth a look"
+      why: "PowerShell itself flags scripts that contain risky keywords."
+      fine: "Common for normal admin scripts and modules."
+      check:
+        - "Skim the scripts if you do not recognise them."
   lolbin:
     title: LOLBin abuse
     summary: A built-in Windows tool ran with arguments typical of abuse (downloading, proxy execution, deleting backups, dumping credentials).
@@ -295,6 +518,13 @@ rules:
       - Read the full command line and check what launched it (Process tree).
       - Check for files or connections created right after (Context tab).
     needs: [process_auditing, cmdline_auditing]
+    plain:
+      one: "A built-in Windows tool was used in a way typical of attacks: {short}"
+      many: "{n} built-in Windows tools were used in ways typical of attacks"
+      why: "Attackers use Windows' own tools (certutil, rundll32 and others) to download or run code without bringing their own programs."
+      fine: "Admin scripts and installers use the same tools."
+      check:
+        - "Read the full command and which program started it."
   office_spawns_shell:
     title: Office app spawned a shell
     summary: An Office application launched a shell or LOLBin, typical of malicious documents and macros.
@@ -303,6 +533,13 @@ rules:
     next_steps:
       - Identify the document that was open (Context tab) and read the child's command line.
     needs: [process_auditing]
+    plain:
+      one: "An Office document started a command prompt or script: {short}"
+      many: "{n} Office documents started command prompts or scripts"
+      why: "This is the typical first step of a malicious document."
+      fine: "Some business add-ins and macros do this on purpose."
+      check:
+        - "Which document was open at that time, and where did it come from?"
   exec_from_user_writable:
     title: New program run from a user-writable folder
     summary: A program first seen in the detection window ran from Temp, Downloads, AppData or a similar folder.
@@ -312,6 +549,13 @@ rules:
       - Check the signer and where the file came from (browser download, archive, email).
       - Check its parent process and network activity.
     needs: [process_auditing, baseline]
+    plain:
+      one: "A new program ran from a personal folder (Downloads, Temp, AppData): {short}"
+      many: "{n} new programs ran from personal folders (Downloads, Temp, AppData)"
+      why: "Malware usually runs from these folders because no administrator rights are needed to put files there."
+      fine: "Installers and many apps run from AppData."
+      check:
+        - "Do you recognise the program and where it came from?"
   first_seen_program:
     title: New program
     summary: A program was first seen in the detection window and never in the baseline days.
@@ -320,6 +564,13 @@ rules:
     next_steps:
       - Check the signer and install location; look for a matching install event.
     needs: [process_auditing, baseline]
+    plain:
+      one: "A program ran for the first time: {short}"
+      many: "{n} programs ran for the first time"
+      why: "New programs are worth knowing about."
+      fine: "New software and updates."
+      check:
+        - "Did you install it?"
   first_seen_parent_child:
     title: New parent→child chain
     summary: A parent process launched a child it never launched in the baseline. Shells and LOLBins as children are more interesting.
@@ -328,6 +579,13 @@ rules:
     next_steps:
       - Read the child's command line and check whether the parent should be launching it.
     needs: [process_auditing, baseline]
+    plain:
+      one: "A program started another program it never started before: {short}"
+      many: "{n} programs started programs they never started before"
+      why: "A program suddenly starting command prompts or scripts can mean it was taken over."
+      fine: "New features or updates."
+      check:
+        - "Does it make sense for the first program to start the second?"
   new_destination:
     title: New destination
     summary: A transfer (BITS etc.) went to a host first seen in the detection window.
@@ -336,6 +594,13 @@ rules:
     next_steps:
       - Check the URL and which job or program created the transfer.
     needs: [baseline]
+    plain:
+      one: "A download or upload went to a new server: {short}"
+      many: "Downloads or uploads went to {n} new servers"
+      why: "Background transfers to unknown servers can be malware fetching code or sending data away."
+      fine: "New update or content servers."
+      check:
+        - "Do you recognise the address?"
   dga_like_domain:
     title: Algorithmic-looking domain
     summary: A DNS lookup for a long, high-entropy name with digits, which can indicate generated C2 domains.
@@ -344,6 +609,13 @@ rules:
     next_steps:
       - Check which process made the lookup and whether it repeats.
     needs: [dns_log]
+    plain:
+      one: "A look-up of a random-looking web address: {short}"
+      many: "Look-ups of {n} random-looking web addresses"
+      why: "Some malware generates random-looking addresses to find its control server."
+      fine: "Many cloud and advertising services use random-looking names."
+      check:
+        - "Which program looked it up, and does it repeat?"
   new_network:
     title: New network
     summary: The machine connected to a Wi-Fi, VPN or other network not seen before.
@@ -352,6 +624,13 @@ rules:
     next_steps:
       - Confirm the network with the user, especially open or public networks.
     needs: []
+    plain:
+      one: "Connected to a new network: {short}"
+      many: "Connected to {n} new networks"
+      why: "Public or unknown networks are riskier."
+      fine: "Travel, a friend's Wi-Fi or a new router."
+      check:
+        - "Do you know this network?"
   new_app_egress:
     title: New app sending data
     summary: An application first seen in SRUM history sent a significant amount of data.
@@ -360,6 +639,13 @@ rules:
     next_steps:
       - Check the app's path and signer; check where it connected (Network view).
     needs: [srum]
+    plain:
+      one: "A program new to this PC sent a lot of data: {short}"
+      many: "{n} programs new to this PC sent a lot of data"
+      why: "A new program uploading a lot can be data leaving the PC."
+      fine: "New backup, sync, streaming or AI tools upload a lot."
+      check:
+        - "Do you recognise the program and what it uploads?"
   egress_spike:
     title: Outbound data spike
     summary: An app sent much more data in an hour than it ever did on other days.
@@ -368,6 +654,13 @@ rules:
     next_steps:
       - Check what the user was doing at that time and which destinations the app used.
     needs: [srum]
+    plain:
+      one: "Unusually large upload: {short}"
+      many: "{n} unusually large uploads"
+      why: "Much more data leaving the PC than usual can be data being copied away."
+      fine: "Backups, cloud sync after a pause, video calls or uploading large files."
+      check:
+        - "Were you uploading or backing up something at that time?"
   hourly_spike:
     title: Burst of events
     summary: An hour had many more events in a channel/category than the same hour on other days.
@@ -376,6 +669,13 @@ rules:
     next_steps:
       - Open the hour in the Timeline and see which events dominate.
     needs: []
+    plain:
+      one: "Many more log entries than usual in one hour"
+      many: "{n} hours with many more log entries than usual"
+      why: "A sudden burst can point at an install, an error loop or unusual activity."
+      fine: "Updates, installs and restarts."
+      check:
+        - "Open the hour in the Timeline and see what dominates."
   bugcheck:
     title: Blue screen
     summary: The system crashed (WER-SystemErrorReporting 1001).
@@ -384,6 +684,13 @@ rules:
     next_steps:
       - Check the bugcheck code and any driver installs before it.
     needs: []
+    plain:
+      one: "Windows crashed (blue screen)"
+      many: "Windows crashed {n} times (blue screen)"
+      why: "Crashes are usually hardware or driver problems."
+      fine: "Faulty or outdated drivers, or overheating."
+      check:
+        - "Did a driver or hardware change happen just before?"
   unexpected_shutdown:
     title: Unexpected shutdown
     summary: The system went down without a clean shutdown, possibly several times.
@@ -392,6 +699,13 @@ rules:
     next_steps:
       - Check for bugchecks and hardware errors nearby (Errors & health view).
     needs: []
+    plain:
+      one: "The PC switched off without shutting down"
+      many: "The PC switched off without shutting down {n} times"
+      why: "Sudden power-offs can lose data and point to hardware or power problems."
+      fine: "A power cut, an empty battery or holding the power button."
+      check:
+        - "Was there a power cut or a forced restart?"
   new_error_source:
     title: New error source
     summary: A provider logged errors in the detection window but none in the baseline.
@@ -400,6 +714,13 @@ rules:
     next_steps:
       - Read the error messages and check whether they persist.
     needs: [baseline]
+    plain:
+      one: "A part of Windows started reporting errors: {short}"
+      many: "{n} parts of Windows started reporting errors"
+      why: "New errors can be the first sign of a problem."
+      fine: "Updates and new software often log harmless errors."
+      check:
+        - "Do the errors continue?"
   new_crashing_app:
     title: App started crashing
     summary: An app crashed or hung at least three times in the detection window and never in the baseline.
@@ -408,6 +729,13 @@ rules:
     next_steps:
       - Check the faulting module; an unexpected module in a common app can indicate injection.
     needs: [baseline]
+    plain:
+      one: "A program started crashing: {short}"
+      many: "{n} programs started crashing"
+      why: "A program that suddenly crashes may be broken, or something may be interfering with it."
+      fine: "Buggy updates."
+      check:
+        - "Did the program get an update?"
   new_device:
     title: New device
     summary: A device was connected for the first time. USB storage is reported on its own.
@@ -416,6 +744,13 @@ rules:
     next_steps:
       - For USB storage, check what was run or copied while it was attached (Context tab).
     needs: [baseline]
+    plain:
+      one: "New device connected: {short}"
+      many: "{n} new devices connected"
+      why: "Unknown USB drives can carry malware or be used to copy data."
+      fine: "A new mouse, keyboard or phone, or a driver update detecting hardware again."
+      check:
+        - "Do you recognise the device?"
   driver_install:
     title: Driver installed
     summary: A driver was installed in the detection window.
@@ -424,3 +759,10 @@ rules:
     next_steps:
       - Check the driver's provider and whether a device was connected at the same time.
     needs: []
+    plain:
+      one: "A driver was installed: {short}"
+      many: "{n} drivers were installed"
+      why: "Drivers run inside Windows itself."
+      fine: "Windows Update and new hardware."
+      check:
+        - "Did you connect new hardware or update drivers?"

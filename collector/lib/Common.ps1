@@ -579,6 +579,51 @@ function Write-WaJsonFile {
     [System.IO.File]::WriteAllText($Path, (ConvertTo-WaJson $Object), $script:WaUtf8)
 }
 
+function Get-WaWindanalHistory {
+    # Earlier windanal activity on this machine, so the analyzer can tell it apart from the user's own:
+    # collector runs (run folders in OutDir: start, duration, process id) and Enable-WindanalTelemetry
+    # applies (its backups). Only reads these files; unreadable or foreign ones are skipped.
+    param([string]$OutDir, [string]$TelemetryDir, [string]$ExcludeRunDir)
+    $collections = New-Object System.Collections.Generic.List[object]
+    $telemetry = New-Object System.Collections.Generic.List[object]
+    if ($OutDir -and (Test-Path -LiteralPath $OutDir -PathType Container)) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $OutDir -Directory -ErrorAction SilentlyContinue)) {
+            if ($ExcludeRunDir -and ($d.FullName.TrimEnd('\') -eq $ExcludeRunDir.TrimEnd('\'))) { continue }
+            $mf = Join-Path $d.FullName 'manifest.json'
+            $logFile = Join-Path $d.FullName 'collector.log'
+            if (Test-Path -LiteralPath $mf -PathType Leaf) {
+                try {
+                    $m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($m.collector.name -ne 'windanal-collector') { continue }
+                    $collections.Add([ordered]@{
+                            start_utc        = Format-WaUtc $m.collected_utc
+                            duration_seconds = $m.duration_seconds
+                            pid              = $m.collector.pid
+                        })
+                } catch { continue }
+            } elseif (Test-Path -LiteralPath $logFile -PathType Leaf) {
+                # a run that stopped before writing its manifest: folder creation .. last log line
+                $last = (Get-Item -LiteralPath $logFile).LastWriteTimeUtc
+                $collections.Add([ordered]@{
+                        start_utc        = Format-WaUtc $d.CreationTimeUtc
+                        duration_seconds = [math]::Round(($last - $d.CreationTimeUtc).TotalSeconds, 2)
+                        pid              = $null
+                    })
+            }
+        }
+    }
+    if ($TelemetryDir -and (Test-Path -LiteralPath $TelemetryDir -PathType Container)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $TelemetryDir -Filter 'telemetry-backup-*.json' -File -ErrorAction SilentlyContinue)) {
+            try {
+                $b = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($b.tool -ne 'windanal-telemetry') { continue }
+                $telemetry.Add([ordered]@{ created_utc = Format-WaUtc $b.createdUtc; file = $f.Name })
+            } catch { continue }
+        }
+    }
+    return [ordered]@{ collections = $collections.ToArray(); telemetry = $telemetry.ToArray() }
+}
+
 function Get-WaRegValue {
     param([string]$Path, [string]$Name)
     try {

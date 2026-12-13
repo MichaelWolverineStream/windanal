@@ -16,11 +16,13 @@ import pandas as pd
 from windanal import ENTITIES, SCHEMA_VERSION, __version__
 from windanal.config import find_repo_dir
 from windanal.context import AnalysisContext, Finding
-from windanal.detect.rule_docs import load_rule_docs
+from windanal.detect.rule_docs import load_glossary, load_rule_docs
 from windanal.features import kpis
 from windanal.features._util import clean, data_dict, iso, s
 from windanal.features.lineage import build_process_trees
+from windanal.report_html import render_summary_html
 from windanal.stats import iso_utc
+from windanal.summary import build_summary
 
 log = logging.getLogger(__name__)
 
@@ -100,8 +102,10 @@ def context_positions(ctx: AnalysisContext, ev: pd.DataFrame, findings: list[Fin
     empty = np.array([], dtype=int)
     if minutes <= 0 or per <= 0 or cap <= 0 or ev.empty:
         return empty
-    allowed = ~ev["allowlisted"].fillna(False).astype(bool).to_numpy() if "allowlisted" in ev.columns else \
-        np.ones(len(ev), dtype=bool)
+    allowed = np.ones(len(ev), dtype=bool)
+    for col in ("allowlisted", "self_activity"):
+        if col in ev.columns:
+            allowed &= ~ev[col].fillna(False).astype(bool).to_numpy()
     cand = np.flatnonzero(allowed)
     t = ev["ts_utc"].dt.as_unit("ns").astype("int64").to_numpy()[cand]
     order = np.argsort(t, kind="stable")
@@ -282,8 +286,10 @@ def build_dashboard_data(ctx: AnalysisContext, findings: list[Finding]) -> tuple
         "events": events_section(ctx, ev, pos, fids, "notable+context" if len(added) else "notable"),
         "event_details": event_details_section(ctx, ev, keys, findings),
         "rules": load_rule_docs(),
+        "glossary": load_glossary(),
         "process_trees": build_process_trees(ctx, findings),
     }
+    data["summary"] = build_summary(ctx, findings, data)
     return clean(data), ev, pos
 
 
@@ -323,9 +329,11 @@ def write_outputs(ctx: AnalysisContext, findings: list[Finding], out_dir: Path,
         "events.parquet": out_dir / "events.parquet",
         "findings.json": out_dir / "findings.json",
         "findings.csv": out_dir / "findings.csv",
+        "summary.html": out_dir / "summary.html",
     }
     paths["dashboard_data.json"].write_text(text, encoding="utf-8", newline="\n")
     paths["dashboard_data.js"].write_text("window.WINDANAL_DATA = " + text + ";\n", encoding="utf-8", newline="\n")
+    paths["summary.html"].write_text(render_summary_html(data), encoding="utf-8", newline="\n")
     ev.to_parquet(paths["events.parquet"], engine="pyarrow", index=False)
     paths["findings.json"].write_text(json.dumps(data["findings"], ensure_ascii=False, indent=1, allow_nan=False),
                                       encoding="utf-8", newline="\n")

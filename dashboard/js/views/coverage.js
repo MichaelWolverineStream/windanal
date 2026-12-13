@@ -74,7 +74,7 @@
   }
 
   WA.registerView({
-    id: 'coverage', title: 'Coverage',
+    id: 'coverage', title: 'What was logged',
     render: function (c, d) {
       var w = WA.windowMs();
       c.appendChild(WA.h('p', { class: 'view-note', text: 'How much history each event log actually holds. Bars run from the oldest to the newest record of each channel; the dashed band is the analysis window. A channel whose bar starts after the window (amber), is denied, disabled or empty cannot show activity for the missing period. That is a blind spot, not proof that nothing happened.' }));

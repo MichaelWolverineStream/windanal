@@ -301,7 +301,7 @@
   }
 
   WA.registerView({
-    id: 'findings', title: 'Findings',
+    id: 'findings', title: 'All findings',
     render: function (c) {
       if (!ui) ui = freshUi();
       els = { host: c };

@@ -16,7 +16,7 @@
       tile('Critical + error events', WA.fmt.num(k.events_critical + k.events_error), k.events_critical + ' critical · ' + k.events_error + ' error · ' + WA.fmt.num(k.events_warning) + ' warning'),
       tile('Programs seen', WA.fmt.num(k.programs_unique), 'unique images'),
       tile('Destinations', WA.fmt.num(k.destinations_unique), 'unique hosts / IPs'),
-      tile('Sessions', WA.fmt.num(k.sessions), 'days with interactive use'),
+      tile('Sign-ins', WA.fmt.num(k.sessions), 'sessions started at this PC'),
       tile('Uptime', k.uptime_pct === null ? '–' : k.uptime_pct.toFixed(1), 'share of window powered on', k.uptime_pct === null ? '' : '%'),
       tile('Channels collected', WA.fmt.num(k.channels_collected), k.channels_denied + ' denied · ' + k.channels_disabled + ' disabled'));
   }
@@ -59,7 +59,7 @@
     WA.SEVERITIES.forEach(function (s) {
       chipHost.appendChild(WA.h('button', { class: 'chip sev-' + s, type: 'button', 'aria-pressed': String(!sel.length || sel.indexOf(s) >= 0),
         onclick: function () { var n = sel.slice(), i = n.indexOf(s); if (i >= 0) n.splice(i, 1); else n.push(s); WA.setState({ severities: n }); } },
-      WA.SEVERITY_GLYPH[s] + ' ' + s + ' (' + counts[s] + ')'));
+      WA.SEVERITY_GLYPH[s] + ' ' + WA.SEVERITY_WORDS[s] + ' (' + counts[s] + ')'));
     });
   }
   function renderList() {
@@ -74,7 +74,7 @@
   }
 
   WA.registerView({
-    id: 'overview', title: 'Overview',
+    id: 'overview', title: 'Key figures',
     render: function (c, d) {
       c.appendChild(kpiTiles(d));
       c.appendChild(capBanner(d));

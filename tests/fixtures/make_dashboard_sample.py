@@ -615,6 +615,30 @@ def enrich_bulk(progs, edges, network, services, persistence):
     persistence["wmi"].append({"kind": "binding", "name": "__FilterToConsumerBinding", "detail": None})
 
 
+def sample_summary(data: dict) -> dict:
+    """The summary section, built by the analyzer's own windanal.summary from the sample's findings."""
+    import pandas as pd
+
+    from windanal.config import load_settings
+    from windanal.context import AnalysisContext, Finding
+    from windanal.summary import build_summary
+
+    ts = lambda s: pd.Timestamp(s) if s else None  # noqa: E731
+    ctx = AnalysisContext(
+        manifest={}, host="DEMO-PC", window_start=pd.Timestamp(START), window_end=pd.Timestamp(END),
+        baseline_end=pd.Timestamp(BASELINE_END), settings=load_settings(None), allowlist=None,
+        events=pd.DataFrame(columns=["ts_utc", "channel", "event_id"]), snapshots={}, srum=None,
+        tz_offsets=[(pd.Timestamp(START), OFFSET)])
+    ctx.cache["self_activity"] = {"events": 412, "collector_runs": [{"start_utc": iso(END - timedelta(minutes=4)),
+                                                                     "end_utc": iso(END)}], "telemetry_changes": [],
+                                  "sysmon_setup": None}
+    objs = [Finding(rule=f["rule"], title=f["title"], severity=f["severity"], score=f["score"], category=f["category"],
+                    why=f["why"], entity=f["entity"], attack=f["attack"], t_start=ts(f["t_start"]), t_end=ts(f["t_end"]),
+                    count=f["count"], id=f["id"], indicators=f.get("indicators") or [], occurrences=f.get("occurrences"))
+            for f in data["findings"]]
+    return build_summary(ctx, objs, data)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dashboard" / "data"))
@@ -670,6 +694,7 @@ def main():
     # heatmap from daily sessions (average active minutes per dow x local hour)
     acc = {}
     cnt = {}
+    cells = set()
     for d in days:
         dd = datetime.strptime(d["date"], "%Y-%m-%d")
         dow = dd.weekday()
@@ -683,8 +708,26 @@ def main():
             while cur < b:
                 nxt = min(b, cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
                 acc[(dow, cur.hour)] = acc.get((dow, cur.hour), 0) + (nxt - cur).total_seconds() / 60
+                if (nxt - cur).total_seconds() >= 300:
+                    cells.add((d["date"], cur.hour))
                 cur = nxt
     heat = [[dw, h, round(acc.get((dw, h), 0) / max(1, cnt.get(dw, 1)), 1)] for dw in range(7) for h in range(24)]
+    # usual hours, as windanal.features.activity.usual_hours computes them (coverage 0.9, rare < 10 % of days)
+    observed = len({c[0] for c in cells})
+    days_by_hour = [sum(1 for c in cells if c[1] == h) for h in range(24)]
+    share = [round(c / observed, 3) if observed else 0.0 for c in days_by_hour]
+    usual, total, run, last = [], sum(share), 0.0, None
+    for h in sorted(range(24), key=lambda x: (-share[x], x)):
+        if share[h] <= 0 or (run >= 0.9 * total and share[h] != last):
+            break
+        usual.append(h)
+        run, last = run + share[h], share[h]
+    near = {(h + k) % 24 for h in usual for k in (-1, 0, 1)}
+    rare = [h for h in range(24) if share[h] < 0.1 and h not in near]
+    usual_hours = {"source": "learned", "share_by_hour": share, "days_by_hour": days_by_hour, "days_observed": observed,
+                   "usual": sorted(usual), "occasional": [h for h in range(24) if h not in usual and h not in rare],
+                   "rare": rare, "enough_data": observed >= 7,
+                   "thresholds": {"usual_coverage": 0.9, "rare_share": 0.1, "min_days": 7}}
 
     sev_ct = {k: sum(1 for f in findings if f["severity"] == k) for k in ("high", "medium", "low", "info")}
 
@@ -759,7 +802,7 @@ def main():
     networks = [{"name": n["name"], "kind": n["kind"], "first_seen_utc": iso(n["first"]), "last_seen_utc": iso(n["last"]), "connects": n["connects"]}
                 for n in nets.values()]
     activity = {"heatmap": {"metric": "active_minutes", "values": heat},
-                "active_hours": {"start": 8, "end": 18, "coverage": 0.95, "source": "learned"},
+                "usual_hours": usual_hours,
                 "daily": days, "top_apps": top_apps, "networks": networks}
 
     eg_h = [0] * HOURS
@@ -912,7 +955,7 @@ def main():
             "channels_disabled": sum(1 for c in coverage_channels if c["status"] == "disabled")}
 
     data = {
-        "schema_version": 1, "generated_utc": iso(END), "generator": {"name": "windanal-sample", "version": "0.1.0"},
+        "schema_version": 2, "generated_utc": iso(END), "generator": {"name": "windanal-sample", "version": "0.1.0"},
         "host": {"name": "DEMO-PC", "fqdn": "demo-pc.corp.example", "os_caption": "Microsoft Windows 11 Pro", "os_version": "10.0.26300",
                  "os_build": "26300", "domain": "CORP", "domain_joined": True},
         "timezone": {"id": "W. Europe Standard Time", "offsets": [{"from_utc": iso(START), "offset_minutes": OFFSET}]},
@@ -923,10 +966,12 @@ def main():
         "persistence": persistence, "auth": auth, "health": health,
         "coverage": {"channels": coverage_channels, "gaps": gaps}, "findings": findings, "events": events,
     }
-    from windanal.detect.rule_docs import load_rule_docs
+    from windanal.detect.rule_docs import load_glossary, load_rule_docs
     data["rules"] = load_rule_docs()
+    data["glossary"] = load_glossary()
     data["event_details"] = {e["key"]: detail_for(ev.by_key[e["key"]]) for f in findings for e in f["evidence"] if e["type"] == "event"}
     data["process_trees"] = trees
+    data["summary"] = sample_summary(data)
 
     # ---- validate -------------------------------------------------------------------------
     import jsonschema

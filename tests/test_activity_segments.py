@@ -76,3 +76,18 @@ def test_srum_focus_without_input_is_not_evidence():
     # 02:00-03:00 had focus but no keyboard/mouse input (window left in front overnight), 04:00-05:00 only
     # 6 s of input (below min_input_seconds): neither is active
     assert segs == [(D0, _t("10:00"), "unknown"), (_t("10:00"), _t("11:00"), "active"), (_t("11:00"), D1, "unknown")]
+
+
+def test_srum_input_that_a_program_generates_every_hour_is_not_evidence():
+    from windanal.context import SrumData
+    # discord.exe reports ~370 s of input every hour all night (a hook, not a person); code.exe varies like a person
+    night = [_t(f"{h:02d}:58") for h in range(0, 5)]
+    day = [_t("12:00"), _t("13:00"), _t("14:00")]
+    tl = pd.DataFrame({"ts_utc": night + day, "app": ["discord.exe"] * 5 + ["code.exe"] * 3,
+                       "in_focus_ms": [None] * 5 + [3_000_000] * 3,
+                       "user_input_ms": [370_000, 371_000, 369_000, 372_000, 370_000, 600_000, 1_400_000, 250_000]})
+    ctx = _ctx([])
+    ctx.srum = SrumData(network_usage=pd.DataFrame(), app_usage=pd.DataFrame(), connectivity=pd.DataFrame(),
+                        app_timeline=tl)
+    assert build_segments(ctx) == [(D0, _t("11:00"), "unknown"), (_t("11:00"), _t("14:00"), "active"),
+                                   (_t("14:00"), D1, "unknown")]

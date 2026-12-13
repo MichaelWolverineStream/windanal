@@ -28,7 +28,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "version": 1,
     "baseline": {"detection_days": 14, "min_coverage_days": 3.0},
     "active_hours": {"mode": "learned", "fixed": {"start": 8, "end": 18}, "idle_minutes": 60, "min_input_seconds": 10,
-                     "coverage": 0.95},
+                     "usual_coverage": 0.9, "rare_share": 0.1, "min_days": 7, "min_active_minutes": 5,
+                     "machine_input": {"min_hours": 3, "max_spread": 0.05}},
     "detections": {
         "hourly_spike": {"z": 4.0, "min_count": 20, "min_ratio": 5.0, "max_findings": 10},
         "brute_force": {"threshold": 10, "window_minutes": 10},

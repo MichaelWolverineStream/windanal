@@ -77,7 +77,7 @@ def test_idmap_resolution_and_timestamps_datetime():
     assert first["app"] == r"c:\program files\foo\foo.exe"  # lower-cased app string
     assert first["user_sid"] == "S-1-5-21-1-2-3-1001"
     assert first["bytes_sent"] == 1000 and first["bytes_recv"] == 5000
-    assert nu.iloc[1]["app"] == "appid:99"  # unresolved ids stay visible
+    assert nu.iloc[1]["app"] == "unknown app (srum id 99)"  # unresolved ids stay visible
     assert first["ts_utc"] == pd.Timestamp("2026-12-10T08:00:00Z")
     assert str(nu["ts_utc"].dtype) == "datetime64[ns, UTC]"
     assert d.app_usage.iloc[0]["app"] == "microsoft.windowsstore_8wekyb3d8bbwe"
@@ -154,6 +154,17 @@ def test_normalise_app_names():
 
 
 def test_unresolved_app_ids():
-    assert srum._resolve_app({1: (0, None)}, 1) == "appid:1"
-    assert srum._resolve_app({}, 77) == "appid:77"
+    # id 1 is in the map without a name: not the System process (which has its own entry)
+    assert srum._resolve_app({1: (0, None)}, 1) == "unattributed traffic (srum id 1)"
+    assert srum._resolve_app({}, 77) == "unknown app (srum id 77)"
     assert srum._resolve_app({}, None) is None
+
+
+def test_unnamed_app_carrying_the_total_of_all_apps_is_dropped():
+    t = [pd.Timestamp("2026-12-10T08:05:00Z"), pd.Timestamp("2026-12-10T09:05:00Z")]
+    total, other = "unattributed traffic (srum id 1)", "unattributed traffic (srum id 9)"
+    # id 1 = all traffic (the named apps are ~97 % of it); id 9 is a small amount of real extra traffic
+    net = pd.DataFrame({"ts_utc": t * 4, "app": ["a.exe"] * 2 + ["b.exe"] * 2 + [total] * 2 + [other] * 2,
+                        "bytes_sent": [100, 10, 50, 5, 155, 15, 7, 7], "bytes_recv": [0] * 8})
+    out = srum.drop_aggregate_apps(net)
+    assert sorted(out["app"].unique()) == ["a.exe", "b.exe", other]

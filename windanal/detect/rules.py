@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import json
 import re
 from dataclasses import dataclass
 
@@ -26,6 +28,8 @@ from windanal.detect.common import (
     with_tag,
 )
 from windanal.detect.scoring import score
+
+PS_CHANNELS = frozenset({"Windows PowerShell", "Microsoft-Windows-PowerShell/Operational", "PowerShellCore/Operational"})
 
 
 def _le_int(hexstr: str | None) -> int | None:
@@ -217,7 +221,34 @@ def new_services(ctx: AnalysisContext) -> list[Finding]:
     return out
 
 
+TASK_EXEC_RE = re.compile(r"(?is)<Exec>(.*?)</Exec>")
+TASK_CMD_RE = re.compile(r"(?is)<Command>(.*?)</Command>")
+TASK_ARGS_RE = re.compile(r"(?is)<Arguments>(.*?)</Arguments>")
+# Windows' own task folders (\SoftLanding\<SID>\ holds the per-user tips/notification tasks)
+BUILTIN_TASK_RE = re.compile(r"(?i)^\\(microsoft\\|softlanding\\)")
+
+
+def _task_commands(xml: str) -> list[str]:
+    """'<Exec><Command>a.exe</Command><Arguments>-x</Arguments></Exec>' -> ['a.exe -x'] (COM-handler actions
+    have no command). Only the actions are judged: the rest of the XML (namespace URLs, descriptions,
+    author) says nothing about what the task runs."""
+    out = []
+    for block in TASK_EXEC_RE.findall(xml or "") or [xml or ""]:
+        cmd, args = TASK_CMD_RE.search(block), TASK_ARGS_RE.search(block)
+        text = " ".join(html.unescape(m.group(1).strip()) for m in (cmd, args) if m)
+        if text:
+            out.append(text)
+    return out
+
+
 def new_scheduled_tasks(ctx: AnalysisContext) -> list[Finding]:
+    """Scheduled tasks registered in the window.
+
+    High: the action runs a script host / LOLBin or an encoded command, or starts a program from a
+    user-writable folder. Windows' own task folders are 'for reference' unless their action is like that
+    (then medium). Other tasks: low when the program is signed and installed under Windows/Program Files,
+    else medium. A task deleted again within 24 h is noted, but that alone does not raise the severity
+    (Windows and installers do it all the time)."""
     ev = active(ctx)
     created = with_tag(ev, "task_created")
     if created.empty:
@@ -226,28 +257,41 @@ def new_scheduled_tasks(ctx: AnalysisContext) -> list[Finding]:
     out = []
     for name, grp in created.groupby(_col(created, "task_name").fillna("?")):
         content = " ".join(str(data_get(r, "TaskContent", "TaskContentNew") or "") for _, r in grp.iterrows())
+        commands = _task_commands(content)
+        actions = "\n".join(commands)
         t0, t1 = span(grp)
         indicators = []
         marks = []
-        if SUSPICIOUS_CMD.search(content):
+        if actions and SUSPICIOUS_CMD.search(actions):
             indicators.append("action runs a script host/LOLBin or encoded command")
-            marks.append(indicator("script host / LOLBin / encoded command", SUSPICIOUS_CMD, content))
-        if is_user_writable(content):
+            marks.append(indicator("script host / LOLBin / encoded command", SUSPICIOUS_CMD, actions))
+        if actions and is_user_writable(actions):
             indicators.append("action points into a user-writable folder")
-            marks.append(indicator("user-writable folder", USER_WRITABLE_RE, content))
+            marks.append(indicator("user-writable folder", USER_WRITABLE_RE, actions))
+        notes = []
         dels = deleted[(_col(deleted, "task_name") == name) & (deleted["ts_utc"] >= t0)
                        & (deleted["ts_utc"] <= t0 + pd.Timedelta(hours=24))]
         if not dels.empty:
-            indicators.append("task was deleted again within 24 h")
+            notes.append("deleted again within 24 h")
             marks.append(indicator("deleted again within 24 h", None, None))
-        ms_task = str(name).lower().startswith("\\microsoft\\")
-        sev = "high" if indicators else ("info" if ms_task else "medium")
+        builtin = bool(BUILTIN_TASK_RE.match(str(name)))
+        if builtin:
+            sev = "medium" if indicators else "info"
+        elif indicators:
+            sev = "high"
+        else:
+            exes = [norm_path(_exe_of(c) or c) for c in commands]
+            signed = [signature_of(ctx, e)[0] for e in exes]
+            sev = "low" if exes and all(s is True for s in signed) and all(is_system_path(e) for e in exes) else "medium"
+        what = ("runs " + "; ".join(commands)[:300]) if commands else (
+            "runs a built-in Windows component (COM handler)" if "<ComHandler>" in content else "")
         out.append(Finding(
             rule="new_scheduled_task", title=f"Scheduled task created: {name}", severity=sev, category="persistence",
             entity=str(name), attack=["T1053.005"],
             score=score(sev, in_detection=t0 >= ctx.baseline_end, indicators=1 + len(indicators)),
-            why=f"Task '{name}' registered" + (f"; {'; '.join(indicators)}." if indicators else
-                                               (" under \\Microsoft\\ (usually an update)." if ms_task else ".")),
+            why=f"Task '{name}' registered" + (f"; {what}" if what else "")
+                + (f"; {'; '.join(indicators + notes)}." if indicators or notes else
+                   (" in a Windows task folder (usually Windows itself)." if builtin else ".")),
             t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(pd.concat([grp, dels])), indicators=marks,
         ))
     return out
@@ -432,6 +476,26 @@ def _exe_of(command: str | None) -> str | None:
     return m.group(1) if m else None
 
 
+FIRST_TOKEN_RE = re.compile(r'^\s*(?:"([^"]+)"|(\S+))')
+
+
+def _command_exe(command: str | None) -> str:
+    """Lower-case file name of the program a command line runs ('powershell -w hidden ...' -> 'powershell.exe')."""
+    exe = _exe_of(command)
+    if not exe:
+        m = FIRST_TOKEN_RE.match(str(command or ""))
+        exe = (m.group(1) or m.group(2)) if m else ""
+    name = str(exe).replace("/", "\\").rsplit("\\", 1)[-1].strip('"').lower()
+    return name + ".exe" if name and "." not in name else name
+
+
+def _json_get(raw: str | None, key: str):
+    try:
+        return json.loads(raw).get(key) if isinstance(raw, str) and raw else None
+    except (ValueError, AttributeError):
+        return None
+
+
 def _autostart_severity(writable: bool, signed: bool | None, lolbin: bool) -> str:
     """User-writable + validly signed -> low (OneDrive, Teams, Discord ... all do this).
     One weak reason with unknown signature, or unsigned alone -> medium. Two or more reasons -> high."""
@@ -503,6 +567,31 @@ def snapshot_persistence(ctx: AnalysisContext) -> list[Finding]:
 # =============================================================================================
 # security product / firewall
 # =============================================================================================
+DEFENDER_RESOURCE_RE = re.compile(r"(?i)^\s*(file|containerfile|webfile|cmdline|process|amsi|behavior|regkey)\s*:_?(.*)$",
+                                  re.S)
+
+
+def _defender_target(resource: str) -> str:
+    """Defender's 'Path' ('file:_C:\\x.exe', 'CmdLine:_C:\\..\\bash.exe -c ...') in words."""
+    first = str(resource).split(";")[0]
+    m = DEFENDER_RESOURCE_RE.match(first)
+    if not m:
+        return f"something in {first[:160]}"
+    kind, rest = m.group(1).lower(), m.group(2).strip()
+    cut = rest[:160] + ("…" if len(rest) > 160 else "")
+    if kind == "cmdline":
+        return f"a command run by {_command_exe(rest) or 'a program'} ({cut})"
+    if kind in ("file", "containerfile", "webfile"):
+        return f"the file {cut}"
+    if kind == "process":
+        return f"a running program ({cut})"
+    if kind == "amsi":
+        return f"a script ({cut})"
+    if kind == "regkey":
+        return f"the registry key {cut}"
+    return "the behaviour of a running program"
+
+
 def defender(ctx: AnalysisContext) -> list[Finding]:
     ev = active(ctx)
     out = []
@@ -512,7 +601,7 @@ def defender(ctx: AnalysisContext) -> list[Finding]:
         for name, grp in det.groupby(_col(det, "threat_name").fillna("unknown threat")):
             t0, t1 = span(grp)
             paths = sorted({str(x) for x in _col(grp, "file_path").dropna()})
-            where = f" in {paths[0][:160]}" + ("…" if len(paths[0]) > 160 else "") if paths else ""
+            where = f" {_defender_target(paths[0])}" if paths else ""
             if len(paths) > 1:
                 where += f" (+{len(paths) - 1} more)"
             mine = acts.iloc[0:0]
@@ -526,10 +615,11 @@ def defender(ctx: AnalysisContext) -> list[Finding]:
                            + (" (succeeded)." if bool(ok.all()) else " (not all succeeded: check Protection history)."))
             else:
                 outcome = " No remediation event follows; check Defender's Protection history."
+            times = "" if len(grp) == 1 else f" ({len(grp)} times)"
             out.append(Finding(
                 rule="av_detection", title=f"Defender detection: {name}", severity="high", category="security_product",
                 entity=str(name), score=score("high", in_detection=t0 >= ctx.baseline_end, extra=min(10, len(grp))),
-                why=f"Microsoft Defender reported '{name}' {len(grp)} time(s){where}.{outcome}",
+                why=f"Microsoft Defender flagged{where or ' something'} as '{name}'{times}.{outcome}",
                 t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(pd.concat([grp, mine])),
             ))
     for _, r in with_tag(ev, "av_disabled").iterrows():
@@ -683,6 +773,10 @@ LOGON_FAILURE_REASONS = {
     "0xc0000224": "password must be changed", "0xc000015b": "logon type not granted", "0xc0000133": "clock skew",
 }
 LOCAL_SOURCES = ("-", "::1", "127.0.0.1")
+# Windows' own sign-in surfaces (lock screen, UAC, runas): failures there are someone typing at this PC.
+# Any other requesting process is an app asking for the Windows password/PIN (browsers' password managers).
+SIGNIN_SURFACES = frozenset({"winlogon.exe", "logonui.exe", "lsass.exe", "consent.exe", "svchost.exe", "runas.exe",
+                             "services.exe", "sshd.exe", "credentialuibroker.exe"})
 
 
 def _failure_reason(rows: pd.DataFrame) -> str | None:
@@ -733,20 +827,29 @@ def brute_force(ctx: AnalysisContext) -> list[Finding]:
             reason = _failure_reason(burst)
             detail = "; ".join(x for x in [f"logon type {', '.join(types)}" if types else None, reason] if x)
             mins = int(win.total_seconds() // 60)
-            sev = "medium" if local else "high"
-            if local:
-                why = (f"{best} failed logons within {mins} min requested locally by {k[6:]}"
-                       + (f" ({detail})" if detail else "") + (f" for {', '.join(users)}" if users else "")
-                       + ". No network source: typically a password prompt in an app or runas, but repeated "
-                         "failures can also be local password guessing.")
+            prompt_app = local and k[6:].lower() not in SIGNIN_SURFACES and k[6:] != "unknown"
+            sev = "low" if prompt_app else "medium" if local else "high"
+            if prompt_app:
+                why = (f"{k[6:]} asked for a Windows password or PIN {best} times within {mins} min and every attempt "
+                       f"failed" + (f" ({reason})" if reason else "") + (f", for {', '.join(users)}" if users else "")
+                       + ". Apps such as browsers ask for it before they show saved passwords or payment details; "
+                         "many failures in a short time are usually the app retrying on its own. If nobody saw "
+                         "such prompts, check what the app was doing at that time.")
+            elif local:
+                why = (f"{best} failed sign-ins at this PC within {mins} min"
+                       + (f" through {k[6:]}" if k[6:] != "unknown" else "") + (f" ({detail})" if detail else "")
+                       + (f" for {', '.join(users)}" if users else "")
+                       + ". No network was involved: someone typed wrong passwords at the lock screen or a "
+                         "permission prompt, which can be a mistyped password or someone guessing it.")
             else:
                 why = (f"{best} failed logons within {mins} min from {k}" + (f" ({detail})" if detail else "")
                        + (f" for {', '.join(users)}" if users else "")
                        + (f"; {len(follow)} successful logon(s) from the same source within 1 h." if len(follow) else "."))
+            title = (f"{k[6:]} password/PIN prompts failed repeatedly" if prompt_app
+                     else "Repeated failed sign-ins at this PC" if local else "Repeated failed logons")
             out.append(Finding(
                 rule="brute_force",
-                title=("Repeated failed local logons" if local else "Repeated failed logons")
-                + (" followed by success" if len(follow) else ""),
+                title=title + (" followed by success" if len(follow) else ""),
                 severity=sev, category="auth", entity=f"{k[6:]} (local)" if local else str(k), attack=["T1110"],
                 score=score(sev, in_detection=t0 >= ctx.baseline_end, indicators=1 + int(len(follow) > 0),
                             extra=min(10, best / thr)),
@@ -831,9 +934,24 @@ PS_INDICATORS: list[tuple[str, re.Pattern[str], str]] = [
 # management agents and developer tooling and only matter in combination.
 PS_STRONG = frozenset({"encoded command", "AMSI tampering", "credential access", "reflective load"})
 PS_AUTOFLAG = "flagged suspicious by PowerShell"
+# indicator names in plain words, for explanations
+PS_PLAIN = {"encoded command": "an encoded (unreadable) command", "base64 decoding": "decoding hidden text",
+            "Invoke-Expression": "running text as code (Invoke-Expression)",
+            "download cradle": "downloading from the internet", "hidden window": "a hidden window",
+            "execution-policy bypass": "skipping the script safety setting (execution policy)",
+            "AMSI tampering": "switching off malware scanning (AMSI)", "reflective load": "loading code straight into memory",
+            "credential access": "names of password-stealing tools", PS_AUTOFLAG: "PowerShell's own warning"}
 # Proxy code that PowerShell generates for CDXML modules (Defender, NetTCPIP, ...). PowerShell's own
 # keyword scan flags it, but the text is produced by the engine, not written by anyone.
 CMDLETIZATION = re.compile(r"\$__cmdletization_")
+PS_HOST_IMAGES = frozenset({"powershell.exe", "pwsh.exe", "powershell_ise.exe"})
+# A module manifest is a hashtable that *lists* command names (Invoke-Expression, Invoke-RestMethod, ...);
+# loading it runs nothing.
+MODULE_MANIFEST = re.compile(r"(?is)^\s*(?:#[^\n]*\n\s*|<#.*?#>\s*)*@\{.*?\b(ModuleVersion|RootModule|CmdletsToExport|"
+                             r"FunctionsToExport|GUID)\s*=")
+# PowerShell's own installation (its built-in modules); scripts there ship with PowerShell
+PS_HOME_RE = re.compile(r"(?i)^[a-z]:\\(?:program files\\powershell\\\d+[^\\]*\\|"
+                        r"windows\\(?:system32|syswow64)\\windowspowershell\\v1\.0\\)")
 
 
 def _text_sig(text: str) -> str:
@@ -877,15 +995,34 @@ def _ps_severity(names: set[str]) -> str:
 
 
 def suspicious_powershell(ctx: AnalysisContext) -> list[Finding]:
+    """PowerShell command lines and script blocks with indicators.
+
+    Command lines count only when the process *is* PowerShell (powershell, pwsh, ISE): a PowerShell that
+    another program launches has its own process-start event, while text that merely mentions the indicators
+    (grep patterns, Python strings, editor arguments) is not PowerShell. Module manifests and script blocks
+    from PowerShell's own installation folder are skipped."""
     ev = active(ctx)
     cols = [c for c in ("cmdline", "script_text") if c in ev.columns]
     if not cols:
         return []
     text = ev[cols].fillna("").astype(str).agg("\n".join, axis=1)
     cand = ev[text.str.len() > 0].assign(_text=text[text.str.len() > 0])
-    ps_like = cand["_text"].str.contains(r"(?i)powershell|pwsh|\biex\b|invoke-|frombase64string|-enc", regex=True) | \
-        cand["category"].eq("scripting")
+    ps_chan = cand["channel"].isin(PS_CHANNELS)
+    exe = cand["image_name"].fillna("").astype(str).str.lower() if "image_name" in cand.columns else \
+        pd.Series("", index=cand.index)
+    if "cmdline" in cand.columns:
+        missing = exe.eq("")
+        exe = exe.where(~missing, cand["cmdline"].map(_command_exe))
+    ps_like = (ps_chan & (cand["_text"].str.contains(r"(?i)powershell|pwsh|\biex\b|invoke-|frombase64string|-enc",
+                                                      regex=True) | cand["category"].eq("scripting"))) \
+        | (~ps_chan & exe.isin(PS_HOST_IMAGES))
     cand = cand[ps_like]
+    if not cand.empty:
+        is_sb = cand["event_id"].isin([4103, 4104])
+        path = cand["data_json"].map(lambda s: str(_json_get(s, "Path") or "")) if is_sb.any() else \
+            pd.Series("", index=cand.index)
+        builtin = is_sb & (path.str.match(PS_HOME_RE) | cand["_text"].str.match(MODULE_MANIFEST))
+        cand = cand[~builtin]
     groups: dict[str, dict] = {}
     autoflag_only: list = []
     # multi-part script blocks (4104 MessageNumber 2..N) group with their first part's text
@@ -934,7 +1071,8 @@ def suspicious_powershell(ctx: AnalysisContext) -> list[Finding]:
             rule="suspicious_powershell", title="Suspicious PowerShell: " + ", ".join(shown[:3]), severity=sev,
             category="scripting", entity=g["shape"] or g["text"][:160].replace("\n", " "), attack=tids,
             score=score(sev, in_detection=t0 >= ctx.baseline_end, indicators=len(names)),
-            why=(f"{len(rows)} event(s) with indicators: {', '.join(shown)}."
+            why=(f"PowerShell ran {'once' if len(rows) == 1 else f'{len(rows)} times'} using "
+                 + ", ".join(PS_PLAIN.get(n, n) for n in shown) + "."
                  + (f" {len(g['variants'])} distinct command lines of the same shape." if len(g["variants"]) > 1 else "")),
             t_start=t0, t_end=t1, count=len(rows), evidence=evidence_from(rows),
             indicators=[{"name": n, "match": g["marks"].get(n)} for n in shown],

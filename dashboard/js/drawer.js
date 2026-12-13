@@ -5,8 +5,9 @@
  *
  * The open finding is mirrored in the URL (#<view>/F0003): opening pushes a history entry (state.waDrawer = depth),
  * closing goes back over those entries, and Back/Forward or a pasted link open/close the drawer through 'route:param'.
- * Finding tabs: Summary (triage, what fired, decoded payloads, score, presence, occurrences, rule card, ATT&CK, actions),
- * Evidence (raw fields per event), Context (exported events around the finding), Process tree, Related.
+ * Finding tabs: Summary (plain explanation: what happened, presence, why it can matter, often harmless because, what to
+ * check; then collapsed technical details: triage, what fired, decoded payloads, score, occurrences, rule card, ATT&CK,
+ * actions), Evidence (raw fields per event), Context (exported events around the finding), Process tree, Related.
  */
 (function (global) {
   'use strict';
@@ -223,24 +224,25 @@
       strip.appendChild(WA.h('div', { class: 'pres-seg', title: s.state + ' ' + WA.time.fmt(a, 'time') + '–' + WA.time.fmt(b, 'time'),
         style: { left: ((a - d0) / len * 100) + '%', width: ((b - a) / len * 100) + '%', background: cssv(STATE_COLOR[s.state] || '--surface-2') } }));
     });
-    var ah = act.active_hours;
-    if (ah && ah.start !== ah.end) {
-      var band = function (h0, h1) { strip.appendChild(WA.h('div', { class: 'pres-hours', style: { left: (h0 / 24 * 100) + '%', width: ((h1 - h0) / 24 * 100) + '%' } })); };
-      if (ah.start < ah.end) band(ah.start, ah.end); else { band(ah.start, 24); band(0, ah.end); }
-    }
+    I.usualHours(act).forEach(function (h) {
+      strip.appendChild(WA.h('div', { class: 'pres-hours', style: { left: (h / 24 * 100) + '%', width: (100 / 24) + '%' } }));
+    });
     strip.appendChild(WA.h('div', { class: 'pres-mark', style: { left: ((t - d0) / len * 100) + '%' }, title: 'Finding at ' + WA.time.fmt(t, 'dts') }));
     var axis = WA.h('div', { class: 'pres-axis' });
     [0, 6, 12, 18, 24].forEach(function (h) { axis.appendChild(WA.h('span', { style: { left: (h / 24 * 100) + '%' }, text: (h < 10 ? '0' : '') + h + ':00' })); });
-    var msg = 'At ' + WA.time.fmt(t, 'time') + ' the user state was ' + (p.state ? p.state.toUpperCase() : 'not known (no activity data)') +
-      (p.outsideActiveHours === true ? ', OUTSIDE the usual active hours' : p.outsideActiveHours === false ? ', inside the usual active hours' : '') +
-      (ah ? ' (' + ah.start + ':00–' + ah.end + ':00, ' + ah.source + ')' : '') + '.';
+    var STATE_TEXT = { active: 'in use', locked: 'locked', sleep: 'asleep', off: 'switched off', unknown: 'on, but with no sign of anyone using it' };
+    var usualTxt = WA.fmt.hourRangeText(I.usualHours(act));
+    var msg = 'At ' + WA.time.fmt(t, 'time') + ' the PC was ' + (p.state ? STATE_TEXT[p.state] || p.state : 'in an unknown state (no data)') +
+      (p.hourClass === 'rare' ? '. That is an unusual time for this PC' : p.hourClass === 'occasional' ? '. The PC is sometimes used at this time' :
+        p.hourClass === 'usual' ? '. This is a usual time for this PC' : '') +
+      (usualTxt ? ' (usually in use ' + usualTxt + ').' : '.');
     var leg = WA.h('div', { class: 'legend' });
     ['active', 'locked', 'sleep', 'off', 'unknown'].forEach(function (s) {
-      leg.appendChild(WA.h('span', null, WA.h('span', { class: 'cat-dot pres-key', style: { background: cssv(STATE_COLOR[s]) }, 'aria-hidden': 'true' }), s));
+      leg.appendChild(WA.h('span', null, WA.h('span', { class: 'cat-dot pres-key', style: { background: cssv(STATE_COLOR[s]) }, 'aria-hidden': 'true' }), STATE_TEXT[s]));
     });
-    leg.appendChild(WA.h('span', null, WA.h('span', { class: 'pres-hours-key', 'aria-hidden': 'true' }), 'active hours'));
-    return WA.h('div', null, WA.h('p', { class: p.outsideActiveHours ? 'note-warn' : null, text: msg }), WA.h('div', { class: 'pres-wrap' }, strip, axis), leg,
-      WA.h('div', { class: 'vt-count', text: 'Day ' + date + ' (host local). "unknown" = powered on without evidence of a user.' }));
+    leg.appendChild(WA.h('span', null, WA.h('span', { class: 'pres-hours-key', 'aria-hidden': 'true' }), 'usual hours'));
+    return WA.h('div', null, WA.h('p', { class: p.unusualHour ? 'note-warn' : null, text: msg }), WA.h('div', { class: 'pres-wrap' }, strip, axis), leg,
+      WA.h('div', { class: 'vt-count', text: 'Day ' + date + ' (local time).' }));
   }
 
   function occurrences(f, host) {
@@ -366,13 +368,37 @@
     return box;
   }
 
+  /** What happened, why it can matter, why it is often harmless, what to check (rules[rule].plain). */
+  function plainBlock(f) {
+    var r = WA.data.rules && WA.data.rules[f.rule], p = r && r.plain, inds = f.indicators || [];
+    var box = WA.h('div', { class: 'plain-block' });
+    box.appendChild(sec('What happened'));
+    box.appendChild(WA.h('p', null, hl(f.why, inds)));
+    var pres = presence(f);
+    if (pres) { box.appendChild(sec('Was the PC in use?')); box.appendChild(pres); }
+    if (p) {
+      if (p.why) { box.appendChild(sec('Why it can matter')); box.appendChild(WA.h('p', { text: p.why })); }
+      if (p.fine) { box.appendChild(sec('Often harmless because')); box.appendChild(WA.h('p', { text: p.fine })); }
+      if (p.check && p.check.length) {
+        var ul = WA.h('ul');
+        p.check.forEach(function (c) { ul.appendChild(WA.h('li', { text: c })); });
+        box.appendChild(sec('What to check'));
+        box.appendChild(ul);
+      }
+    }
+    return box;
+  }
+
   function summaryTab(f, host) {
     var inds = f.indicators || [];
+    host.appendChild(plainBlock(f));
+    var tech = WA.h('details', { class: 'tech-details' }, WA.h('summary', { text: 'Technical details (matches, decoded commands, score, rule reference, ATT&CK, triage, actions)' }));
+    host.appendChild(tech);
+    host = tech;
     host.appendChild(triageBox(f));
     host.appendChild(sec('What fired'));
     var what = WA.h('div', { class: 'what' });
     if (f.entity) what.appendChild(WA.h('div', { class: 'what-entity' }, hl(f.entity, inds, 'mono'), copyBtn('Copy', function () { return f.entity; })));
-    what.appendChild(WA.h('p', null, hl(f.why, inds)));
     if (inds.length) {
       var chips = WA.h('div', { class: 'chips-row' });
       inds.forEach(function (i) {
@@ -389,11 +415,8 @@
       host.appendChild(sec('Decoded payloads (' + dec.length + ')'));
       dec.slice(0, 10).forEach(function (x) { host.appendChild(decodedBlock(x, inds)); });
     }
-    var grid = WA.h('div', { class: 'drawer-grid' });
-    grid.appendChild(WA.h('div', null, sec('Score'), scoreBar(f)));
-    var pres = presence(f);
-    if (pres) grid.appendChild(WA.h('div', null, sec('User presence'), pres));
-    host.appendChild(grid);
+    host.appendChild(sec('Score'));
+    host.appendChild(scoreBar(f));
     occurrences(f, host);
     host.appendChild(sec('About this rule'));
     host.appendChild(ruleCard(f));
@@ -679,9 +702,9 @@
       select(n.dataset.tab); n.focus(); e.preventDefault();
     });
     var st = WA.triage.get(f).status;
-    var sub = WA.h('div', { class: 'drawer-sub' }, WA.sevChip(f.severity), WA.h('span', { text: 'score ' + Math.round(f.score) }),
-      WA.h('span', { class: 'chip tri-chip tri-' + st, text: WA.triage.glyph(st) + ' ' + WA.triage.label(st) }),
-      WA.h('span', { class: 'vt-count', text: f.id + ' · ' + f.rule + ' · ' + span(f) }));
+    var sub = WA.h('div', { class: 'drawer-sub' }, WA.sevChip(f.severity),
+      st !== 'new' ? WA.h('span', { class: 'chip tri-chip tri-' + st, text: WA.triage.glyph(st) + ' ' + WA.triage.label(st) }) : null,
+      WA.h('span', { class: 'vt-count', text: span(f) }));
     show(f.title, null, WA.h('div', null, sub, tabs, panel), null, true);
     D.current = f.id;
     select(active);

@@ -43,9 +43,9 @@
   // ------------------------------------------------------------------ constants
   WA.CATEGORIES = ['auth', 'process', 'service', 'persistence', 'network', 'firewall', 'security_product',
     'scripting', 'software', 'device', 'system', 'health', 'integrity', 'other'];
-  WA.CATEGORY_LABELS = { auth: 'Auth', process: 'Process', service: 'Service', persistence: 'Persistence', network: 'Network',
-    firewall: 'Firewall', security_product: 'Security product', scripting: 'Scripting', software: 'Software', device: 'Device',
-    system: 'System', health: 'Health', integrity: 'Integrity', other: 'Other' };
+  WA.CATEGORY_LABELS = { auth: 'Sign-ins', process: 'Programs', service: 'Services', persistence: 'Autostart', network: 'Network',
+    firewall: 'Firewall', security_product: 'Antivirus', scripting: 'Scripts', software: 'Software', device: 'Devices',
+    system: 'System', health: 'Errors & crashes', integrity: 'Logging & clock', other: 'Other' };
   // Fixed category -> categorical slot (color follows the entity, not its rank). Categories without a slot
   // share the neutral "other" gray (CSS var --series-other).
   WA.CATEGORY_SLOT = { auth: 1, process: 2, network: 3, service: 4, persistence: 5, scripting: 6, security_product: 7, health: 8 };
@@ -53,6 +53,8 @@
   WA.SEVERITIES = ['high', 'medium', 'low', 'info'];
   WA.SEVERITY_RANK = { high: 3, medium: 2, low: 1, info: 0 };
   WA.SEVERITY_GLYPH = { high: '▲', medium: '◆', low: '●', info: '○' };
+  /** Severities in plain words (the data keeps high/medium/low/info). */
+  WA.SEVERITY_WORDS = { high: 'Check this', medium: 'Worth a look', low: 'Likely routine', info: 'For reference' };
   WA.LEVEL_NAMES = { 0: 'info', 1: 'critical', 2: 'error', 3: 'warning', 4: 'info', 5: 'verbose' };
   var TECH_RE = /^T\d{4}(\.\d{3})?$/;
   WA.attackUrl = function (id) {
@@ -135,7 +137,23 @@
       var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
       return h ? h + ' h ' + m + ' min' : m + ' min';
     },
-    hours: function (ms) { return (ms / 3600000).toFixed(1) + ' h'; }
+    hours: function (ms) { return (ms / 3600000).toFixed(1) + ' h'; },
+    /** [8,9,10,20,21,22,23,0] -> [[8,11],[20,1]]: contiguous [start,end) runs of local hours, wrapping at midnight. */
+    hourRanges: function (hours) {
+      var hs = (hours || []).map(function (h) { return ((h % 24) + 24) % 24; }).filter(function (h, i, a) { return a.indexOf(h) === i; })
+        .sort(function (a, b) { return a - b; });
+      if (!hs.length) return [];
+      if (hs.length === 24) return [[0, 24]];
+      var runs = [];
+      hs.forEach(function (h) { var r = runs[runs.length - 1]; if (r && r[1] === h) r[1] = h + 1; else runs.push([h, h + 1]); });
+      if (runs.length > 1 && runs[0][0] === 0 && runs[runs.length - 1][1] === 24) runs[0][0] = runs.pop()[0];
+      return runs.map(function (r) { return [r[0], r[1] % 24]; }).sort(function (a, b) { return a[0] - b[0]; });
+    },
+    /** [8..17] -> '08:00–18:00'; several runs joined with ' and '. */
+    hourRangeText: function (hours) {
+      var p = function (h) { return (h < 10 ? '0' : '') + h + ':00'; };
+      return WA.fmt.hourRanges(hours).map(function (r) { return r[1] === 24 ? 'all day' : p(r[0]) + '–' + p(r[1]); }).join(' and ');
+    }
   };
 
   // ------------------------------------------------------------------ event bus + state
@@ -170,14 +188,14 @@
 
   // ------------------------------------------------------------------ data loading / validation
   WA.data = null;
-  WA.SUPPORTED_SCHEMA = 1;
+  WA.SUPPORTED_SCHEMAS = [1, 2];  // 1: before the summary page (no summary, activity.active_hours)
   var REQUIRED = ['host', 'timezone', 'window', 'capabilities', 'kpis', 'timeline', 'activity', 'programs', 'network',
     'services', 'persistence', 'auth', 'health', 'coverage', 'findings', 'events'];
   /** Returns {ok:true} or {ok:false, error}. */
   WA.validate = function (obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: 'The file is not a JSON object.' };
-    if (obj.schema_version !== WA.SUPPORTED_SCHEMA)
-      return { ok: false, error: 'Unsupported schema_version ' + JSON.stringify(obj.schema_version) + ' (this dashboard understands ' + WA.SUPPORTED_SCHEMA + ').' };
+    if (WA.SUPPORTED_SCHEMAS.indexOf(obj.schema_version) < 0)
+      return { ok: false, error: 'Unsupported schema_version ' + JSON.stringify(obj.schema_version) + ' (this dashboard understands ' + WA.SUPPORTED_SCHEMAS.join(' and ') + ').' };
     for (var i = 0; i < REQUIRED.length; i++)
       if (obj[REQUIRED[i]] === undefined) return { ok: false, error: 'Missing required section "' + REQUIRED[i] + '".' };
     return { ok: true };
@@ -346,7 +364,7 @@
   WA.clear = function (el) { el.textContent = ''; return el; };
   /** Severity chip: glyph + word (never color alone). */
   WA.sevChip = function (sev) {
-    return WA.h('span', { class: 'chip sev-' + sev, title: 'Severity: ' + sev }, WA.SEVERITY_GLYPH[sev] || '', ' ', sev);
+    return WA.h('span', { class: 'chip sev-' + sev, title: 'Severity: ' + sev }, WA.SEVERITY_GLYPH[sev] || '', ' ', WA.SEVERITY_WORDS[sev] || sev);
   };
   /** Status chip for coverage/capability statuses. */
   WA.statusChip = function (status) {
@@ -370,9 +388,9 @@
     WA.emit('views');
   };
   WA.getView = function (id) { for (var i = 0; i < WA.views.length; i++) if (WA.views[i].id === id) return WA.views[i]; return null; };
-  /** [DOM] Dispose current view and render `id` into #view. */
+  /** [DOM] Dispose current view and render `id` into #view. Views with `filters: false` hide the global filter bar. */
   WA.mountView = function (id) {
-    var def = WA.getView(id) || WA.getView('overview');
+    var def = WA.getView(id) || WA.getView(WA.defaultView());
     var host = document.getElementById('view');
     if (!host || !def) return;
     if (WA.currentView && typeof WA.currentView.dispose === 'function') { try { WA.currentView.dispose(); } catch (e) { WA.reportError(e); } }
@@ -380,15 +398,20 @@
     WA.currentView = def;
     WA.clear(host);
     host.scrollTop = 0;
+    var bar = document.getElementById('filterbar');
+    if (bar) bar.hidden = def.filters === false || !WA.data;
     if (!WA.data) { WA.emit('route', def.id); return; }
     host.appendChild(WA.h('h2', { class: 'view-title', text: def.title }));
+    if (def.intro) host.appendChild(WA.h('p', { class: 'view-intro', text: def.intro }));
     var body = WA.h('div', { class: 'view-body' });
     host.appendChild(body);
     try { def.render(body, WA.data); } catch (e) { WA.reportError(e); body.appendChild(WA.h('div', { class: 'errbox', text: 'This view failed to render: ' + e.message })); }
     WA.emit('route', def.id);
     WA.emit('route:param', WA.currentParam());
   };
-  WA.currentId = function () { var p = WA.parseHash(global.location && global.location.hash); return WA.getView(p.view) ? p.view : 'overview'; };
+  /** The start page: the plain summary when the data has one (schema 2), else the older overview. */
+  WA.defaultView = function () { return WA.data && WA.data.summary && WA.getView('summary') ? 'summary' : 'overview'; };
+  WA.currentId = function () { var p = WA.parseHash(global.location && global.location.hash); return WA.getView(p.view) ? p.view : WA.defaultView(); };
   /** Pure: '#findings/F0003' -> {view: 'findings', param: 'F0003'}; '#timeline' -> {view: 'timeline', param: null}. */
   WA.parseHash = function (hash) {
     var h = String(hash || '').replace(/^#/, ''), i = h.indexOf('/');
@@ -407,7 +430,7 @@
   WA.setParam = function (param, replace) {
     if (!global.location) return false;
     var v = WA.currentView ? WA.currentView.id : WA.currentId(), h = '#' + v + (param ? '/' + encodeURIComponent(param) : '');
-    if (global.location.hash === h || (!param && global.location.hash === '' && v === 'overview')) return false;
+    if (global.location.hash === h || (!param && global.location.hash === '' && v === WA.defaultView())) return false;
     if (replace && global.history && global.history.replaceState) global.history.replaceState(null, '', h);
     else global.location.hash = h;
     return true;

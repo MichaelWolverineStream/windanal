@@ -99,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
             if ctx.cache.get("detector_errors"):
                 print(f"WARNING: {len(ctx.cache['detector_errors'])} detector(s) failed; see log above", file=sys.stderr)
         print(f"analysis written to {out}")
+        if (Path(out) / "summary.html").is_file():
+            print(f"summary (one page, printable): {Path(out) / 'summary.html'}")
         return 0
     if args.command == "validate":
         from windanal.validate import validate_path

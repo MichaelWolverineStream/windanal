@@ -39,13 +39,13 @@
     sevWrap = WA.h('span', { role: 'group', 'aria-label': 'Severity filter', style: { display: 'inline-flex', gap: '6px' } });
     WA.SEVERITIES.forEach(function (s) {
       var b = WA.h('button', { class: 'chip sev-' + s, type: 'button', dataset: { sev: s }, 'aria-pressed': 'true',
-        onclick: function () { WA.setState({ severities: toggle(WA.state.severities, s) }); } }, WA.SEVERITY_GLYPH[s] + ' ' + s);
+        onclick: function () { WA.setState({ severities: toggle(WA.state.severities, s) }); } }, WA.SEVERITY_GLYPH[s] + ' ' + WA.SEVERITY_WORDS[s]);
       sevWrap.appendChild(b);
     });
     bar.appendChild(sevWrap);
     resetBtn = WA.h('button', { class: 'btn small', type: 'button', text: 'Reset filters', onclick: WA.resetFilters });
     bar.appendChild(resetBtn);
-    bar.appendChild(WA.h('span', { class: 'lbl', text: 'Time range, categories and severities apply to Overview, Findings, Timeline and event tables.' }));
+    bar.appendChild(WA.h('span', { class: 'lbl', text: 'These filters apply to the detail views.' }));
     F.refresh();
   };
 

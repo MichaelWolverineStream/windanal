@@ -190,7 +190,7 @@
   }
 
   WA.registerView({
-    id: 'auth', title: 'Auth & sessions',
+    id: 'auth', title: 'Sign-ins',
     render: function (c, d) {
       var a = d.auth, sum = WA.authSummary(a);
       startMs = WA.time.parse(a.logons_hourly.start_utc); hoursN = a.logons_hourly.hours;

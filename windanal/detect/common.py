@@ -118,10 +118,11 @@ def data_get(row: pd.Series, *keys: str) -> str | None:
 
 
 def active(ctx: AnalysisContext) -> pd.DataFrame:
-    """Events that detectors may look at (allowlisted events excluded)."""
+    """Events that detectors may look at (allowlisted events and windanal's own activity excluded)."""
     ev = ctx.events
-    if "allowlisted" in ev.columns:
-        ev = ev[~ev["allowlisted"].fillna(False).astype(bool)]
+    for col in ("allowlisted", "self_activity"):
+        if col in ev.columns:
+            ev = ev[~ev[col].fillna(False).astype(bool)]
     return ev
 
 

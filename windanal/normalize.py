@@ -26,7 +26,7 @@ ABS_TOKEN_RE = re.compile(r"^\s*([A-Za-z]:\\\S*)")
 BASE_COLUMNS = ["ts_utc", "ts_local", "local_date", "local_hour", "local_dow", "host", "channel", "provider",
                 "event_id", "level", "record_id", "pid", "tid", "user_sid", "catalog_id", "category",
                 "subcategory", "severity", "tags", "summary"]
-TAIL_COLUMNS = ["data_json", "message", "allowlisted", "notable"]
+TAIL_COLUMNS = ["data_json", "message", "allowlisted", "self_activity", "notable"]
 DERIVED = ["image_name", "parent_name", "image_norm"]
 
 
@@ -198,6 +198,7 @@ def normalize_events(raw: pd.DataFrame, catalog: Catalog, allowlist: Allowlist |
     out["allowlisted"] = pd.Series(False, index=out.index)
     if allowlist is not None and n:
         out["allowlisted"] = allowlist.event_mask(out).astype(bool)
+    out["self_activity"] = pd.Series(False, index=out.index)  # set by windanal.self_activity
     sev_hit = out["severity"].isin(["low", "medium", "high"]) | out["level"].isin([1, 2, 3])
     out["notable"] = (~out["allowlisted"]) & sev_hit
 

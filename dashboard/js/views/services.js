@@ -41,7 +41,7 @@
     var cats = kinds.filter(function (k) { return S.changes.some(function (c) { return c.kind === k; }); });
     var groups = ['high', 'medium', 'low', 'info'].map(function (sev) {
       var st = X.sevStyle(t, sev);
-      return { name: WA.SEVERITY_GLYPH[sev] + ' ' + sev, color: st.color, symbol: st.symbol, hollow: st.hollow, size: sev === 'high' ? 14 : 11,
+      return { name: WA.SEVERITY_GLYPH[sev] + ' ' + WA.SEVERITY_WORDS[sev], color: st.color, symbol: st.symbol, hollow: st.hollow, size: sev === 'high' ? 14 : 11,
         points: list.filter(function (c) { return c.severity === sev; }).map(function (c) {
           var ms = WA.time.parse(c.t);
           return { t: ms, cat: c.kind, tip: WA.charts.tip(c.service, [{ label: 'Change', value: c.kind }, { label: 'Severity', value: c.severity }, { label: 'Time', value: WA.time.fmt(ms, 'dts') }], c.detail) };
@@ -180,7 +180,7 @@
   }
 
   WA.registerView({
-    id: 'services', title: 'Services & persistence',
+    id: 'services', title: 'Autostart & services',
     render: function (c, d) {
       destroyAll();
       var V = d.services, P = d.persistence;

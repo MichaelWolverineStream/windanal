@@ -12,6 +12,7 @@ import pandas as pd
 from windanal.context import AnalysisContext, Evidence, Finding
 from windanal.detect.common import active, evidence_from, program_key, with_tag
 from windanal.detect.scoring import score
+from windanal.srum import UNATTRIBUTED_PREFIX
 from windanal.stats import robust_z
 
 SECURITY_CATEGORIES = frozenset({"auth", "persistence", "service", "security_product", "scripting",
@@ -29,6 +30,8 @@ BACKGROUND_IMAGES = frozenset({"backgroundtaskhost.exe", "runtimebroker.exe", "c
                                "ctfmon.exe", "audiodg.exe", "werfault.exe", "wermgr.exe", "consent.exe"})
 SERVICE_ACCOUNTS = frozenset({"SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE", "ANONYMOUS LOGON", "-",
                               "LOKALER DIENST", "NETZWERKDIENST", "SYSTEMET", "LOKAL TJÄNST", "NÄTVERKSTJÄNST"})
+# -NonInteractive (any prefix from -noni) or -WindowStyle Hidden (-w/-wi.../-windowstyle with h/hid/.../hidden)
+NONINTERACTIVE_PS = r"(?i)\s-noni\w*|\s-w(?:i\w*)?\s+['\"]?h(?:i|id|idd|idde|idden)?\b"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -173,72 +176,84 @@ def user_activity_events(ctx: AnalysisContext) -> pd.DataFrame:
                 bg |= lower("image_name").isin(BACKGROUND_IMAGES).fillna(False)
             procs = procs[~bg]
     out = pd.concat([tagged, logons, procs]).drop_duplicates(subset=["channel", "record_id"])
+    if not out.empty and "cmdline" in out.columns:
+        # PowerShell started non-interactive or with a hidden window is a script running by itself (updaters,
+        # scheduled jobs, editor tooling), not someone at the keyboard
+        cmd = out["cmdline"].astype("string")
+        ps = cmd.str.contains(r"(?i)\b(?:powershell|pwsh)(?:\.exe)?\b", regex=True, na=False)
+        out = out[~(ps & cmd.str.contains(NONINTERACTIVE_PS, regex=True, na=False))]
     return out.sort_values("ts_utc")
 
 
-def learned_active_hours(ctx: AnalysisContext) -> tuple[int, int]:
-    ah = (ctx.features.get("activity") or {}).get("active_hours")
-    if ah:
-        return int(ah["start"]), int(ah["end"])
-    cfg = ctx.settings["active_hours"]
-    if cfg.get("mode") == "fixed":
-        return int(cfg["fixed"]["start"]), int(cfg["fixed"]["end"])
-    ua = user_activity_events(ctx)
-    return smallest_hour_band(ua["local_hour"].astype(int).tolist() if not ua.empty else [], float(cfg["coverage"]))
-
-
-def smallest_hour_band(hours: list[int], coverage: float) -> tuple[int, int]:
-    """Smallest contiguous [start, end) band of local hours (no wrap past midnight) holding ``coverage``."""
-    if not hours:
-        return 8, 18
-    hist = np.bincount(np.asarray(hours, dtype=int), minlength=24).astype(float)
-    total = hist.sum()
-    best = (0, 24)
-    for start in range(24):
-        acc = 0.0
-        for end in range(start + 1, 25):
-            acc += hist[end - 1]
-            if acc / total >= coverage:
-                if end - start < best[1] - best[0]:
-                    best = (start, end)
-                break
-    return best
-
-
 def off_hours_activity(ctx: AnalysisContext) -> list[Finding]:
-    ua = user_activity_events(ctx)
-    if ua.empty:
+    """Use of the PC at hours it is rarely used (``activity.usual_hours.rare``).
+
+    Signs of use (``features.activity.evidence_points``) in rare hours that are at most two hours apart form
+    one episode (a night). An episode needs a sign-in, an unlock or keyboard/mouse input, or at least three
+    signs (program starts), so a single stray program start is not a finding. Nothing is raised while the
+    history is too short to know what is usual (``min_days``)."""
+    from windanal.features.activity import build_segments, evidence_points, format_hour_ranges, usual_hours
+
+    segs = ctx.cache.get("segments")
+    if segs is None:
+        segs = build_segments(ctx)
+    uh = (ctx.features.get("activity") or {}).get("usual_hours") or usual_hours(ctx, segs)
+    rare = set(uh.get("rare") or [])
+    if not uh.get("enough_data") or not rare or len(rare) == 24:
         return []
-    start, end = learned_active_hours(ctx)
-    if end - start >= 24:
+    pts = evidence_points(ctx, segs)
+    pts = pts[pts["local_hour"].isin(rare)] if not pts.empty else pts
+    if pts.empty:
         return []
-    lh = ua["local_hour"].astype(int)
-    off = ua[(lh < start) | (lh >= end)]
-    if off.empty:
-        return []
-    days_total = max(1, ua["local_date"].nunique())
-    # how many distinct days had activity in each local hour (to tell habits from one-offs)
-    hour_days = ua.groupby(ua["local_hour"].astype(int))["local_date"].nunique()
+    n_days, days_by_hour = int(uh.get("days_observed") or 0), uh.get("days_by_hour") or [0] * 24
+    usual_txt = format_hour_ranges(uh.get("usual") or []) or "at no particular time"
+    episodes: list[pd.DataFrame] = []
+    start = 0
+    gaps = pts["ts_utc"].diff().gt(pd.Timedelta(hours=2)).to_numpy()
+    for i in range(1, len(pts) + 1):
+        if i == len(pts) or gaps[i]:
+            episodes.append(pts.iloc[start:i])
+            start = i
     findings: list[Finding] = []
-    for day, rows in off.groupby("local_date"):
-        hrs = sorted(set(rows["local_hour"].astype(int)))
-        # one-off = this hour is active on at most 20% of other days
-        rare_hours = [h for h in hrs if (hour_days.get(h, 0) - 1) <= max(1, 0.2 * (days_total - 1))]
-        if not rare_hours:
+    for ep in episodes:
+        kinds = ep["kind"].value_counts().to_dict()
+        if not ({"logon", "unlock", "input"} & set(kinds)) and len(ep) < 3:
             continue
-        sel = rows[rows["local_hour"].astype(int).isin(rare_hours)]
-        t0, t1 = sel["ts_utc"].min(), sel["ts_utc"].max()
-        remote = ("logon_type" in sel.columns) and sel["logon_type"].astype("string").eq("10").any()
+        remote = bool(ep["remote"].any())
         sev = "medium" if remote else "low"
+        t0, t1 = ep["ts_utc"].min(), ep["ts_utc"].max()
+        l0 = t0 + pd.Timedelta(minutes=ctx.local_offset_minutes(t0))
+        l1 = t1 + pd.Timedelta(minutes=ctx.local_offset_minutes(t1))
+        what = []
+        if remote:
+            what.append("a remote sign-in (Remote Desktop)")
+        elif kinds.get("logon"):
+            what.append("a sign-in" if kinds["logon"] == 1 else f"{kinds['logon']} sign-ins")
+        if kinds.get("unlock"):
+            what.append("unlocking the screen")
+        if kinds.get("input"):
+            apps = sorted({str(a).replace("/", "\\").rsplit("\\", 1)[-1] for a in ep["app"].dropna()})
+            what.append("keyboard/mouse input in " + ", ".join(apps[:3]) + (" and more" if len(apps) > 3 else ""))
+        if kinds.get("program") or kinds.get("powershell"):
+            k = kinds.get("program", 0) + kinds.get("powershell", 0)
+            what.append(f"{k} program start{'s' if k != 1 else ''}")
+        hours = sorted(set(ep["local_hour"].astype(int)))
+        most = max(days_by_hour[h] for h in hours)
+        rows = ctx.events.loc[[int(r) for r in ep["row"] if int(r) >= 0]]
+        evidence = evidence_from(rows) if not rows.empty else []
+        for app in sorted(set(ep["app"].dropna()))[:3]:
+            evidence.append(Evidence("srum", str(app)))
+        when = (f"{l0:%a %d %b} from {l0:%H:%M} to {l1:%H:%M}" if l0.date() == l1.date()
+                else f"{l0:%a %d %b %H:%M} to {l1:%a %d %b %H:%M}")
         findings.append(Finding(
-            rule="off_hours_activity", title="User activity outside normal hours",
-            severity=sev, category="auth", entity=str(day),
-            attack=["T1078"],
+            rule="off_hours_activity",
+            title="Remote sign-in at an unusual time" if remote else "PC used at an unusual time",
+            severity=sev, category="auth", entity=f"{l0:%Y-%m-%d %H:%M}–{l1:%H:%M}", attack=["T1078"],
             score=score(sev, off_hours=True, in_detection=t0 >= ctx.baseline_end, indicators=1 + int(remote)),
-            why=(f"{len(sel)} user-activity events on {day} at local hour(s) {', '.join(f'{h:02d}' for h in rare_hours)}; "
-                 f"learned active hours are {start:02d}:00–{end:02d}:00 and these hours are active on "
-                 f"≤{max(1, int(0.2 * (days_total - 1)))} of {days_total} days."),
-            t_start=t0, t_end=t1, count=len(sel), evidence=evidence_from(sel),
+            why=(f"The PC was used on {when} ({', '.join(what)}). It is rarely used at that time: "
+                 f"{', '.join(f'{h:02d}:00' for h in hours)} had use on at most {most} of {n_days} days with use. "
+                 f"It is usually used {usual_txt}."),
+            t_start=t0, t_end=t1, count=len(ep), evidence=evidence,
         ))
     return findings
 
@@ -246,6 +261,16 @@ def off_hours_activity(ctx: AnalysisContext) -> list[Finding]:
 # ---------------------------------------------------------------------------------------------
 # SRUM egress
 # ---------------------------------------------------------------------------------------------
+def _app_label(app: str) -> str:
+    if app.startswith(UNATTRIBUTED_PREFIX):
+        return f"Traffic that Windows recorded without a program name (SRUM id {app[len(UNATTRIBUTED_PREFIX):].rstrip(')')})"
+    return app
+
+
+def _local(ctx: AnalysisContext, t: pd.Timestamp) -> pd.Timestamp:
+    return (t + pd.Timedelta(minutes=ctx.local_offset_minutes(t))).tz_localize(None)
+
+
 def egress_spikes(ctx: AnalysisContext) -> list[Finding]:
     """New apps that send data, and hours in which an app sent more than on any other day.
 
@@ -281,8 +306,9 @@ def egress_spikes(ctx: AnalysisContext) -> list[Finding]:
                     rule="new_app_egress", title="New application sending significant data",
                     severity="medium", category="network", entity=app, attack=["T1041"],
                     score=score("medium", in_detection=True, extra=min(15.0, sent_in_window / min_bytes)),
-                    why=(f"{app} first appears in SRUM at {first:%Y-%m-%d %H:%M} UTC (detection window; SRUM history "
-                         f"starts {hourly['hour'].min():%Y-%m-%d}) and sent {_fmt_bytes(sent_in_window)} since."),
+                    why=(f"{_app_label(app)} first appears in the app network history on {_local(ctx, first):%a %d %b %H:%M} "
+                         f"(the history starts {_local(ctx, hourly['hour'].min()):%d %b}) and has sent "
+                         f"{_fmt_bytes(sent_in_window)} since."),
                     t_start=first, t_end=grp["hour"].max() + pd.Timedelta(hours=1), count=len(win),
                     evidence=[Evidence("srum", app)],
                 ))
@@ -307,10 +333,12 @@ def egress_spikes(ctx: AnalysisContext) -> list[Finding]:
                 rule="egress_spike", title="Unusual outbound data volume for an application",
                 severity=sev, category="network", entity=app, attack=["T1048"],
                 score=score(sev, in_detection=t1 > ctx.baseline_end, extra=min(15.0, peak[2] / 2)),
-                why=(f"{app} sent {_fmt_bytes(total)} in {len(cl)} h from {t0:%Y-%m-%d %H:%M} UTC (peak "
-                     f"{_fmt_bytes(peak[1])} in one hour). That exceeds its largest hour on any other day in the SRUM "
-                     f"history ({_fmt_bytes(peak[3])}); its typical active hour is {_fmt_bytes(peak[4])} "
-                     f"(robust z={peak[2]:.0f})."),
+                why=(f"{_app_label(app)} sent {_fmt_bytes(total)} in "
+                     + ("one hour" if len(cl) == 1 else f"{len(cl)} hours")
+                     + f" from {_local(ctx, t0):%a %d %b %H:%M}"
+                     + (f" (peak {_fmt_bytes(peak[1])} in one hour)" if len(cl) > 1 else "")
+                     + f". Its biggest hour on any other day was {_fmt_bytes(peak[3])}; a typical hour is "
+                     f"{_fmt_bytes(peak[4])}."),
                 t_start=t0, t_end=t1, count=len(cl), evidence=[Evidence("srum", app)],
             ))
     spikes.sort(key=lambda f: (-f.score, f.t_start))

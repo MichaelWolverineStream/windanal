@@ -68,6 +68,7 @@ start dashboard\index.html
 ```
 
 `analyze` writes `analysis\` inside the collection folder. That folder holds:
+- `summary.html`: the summary as one printable page (the command prints its path)
 - `dashboard_data.json` / `.js`
 - `findings.json` / `.csv`
 - `events.parquet`, every normalized event, for your own queries
@@ -117,28 +118,38 @@ read the Sysmon log.
 
 ## Reading the results
 
-- **Overview**: key figures, the coverage banner and the top findings by score (0–100).
-- **Findings**: the triage queue. Search, filter by rule, status or ATT&CK tactic, group near-identical findings
-  (GUIDs, SIDs and numbers vary) and set a status for a whole group. A swimlane chart shows findings over time per
-  rule. Keys: `j`/`k` move, `Enter` opens, `1`–`5` set the status. **Export triage** / **Import triage…** move
-  statuses and notes between browsers as a JSON file.
-- **Finding details** (click any finding; the URL `#findings/F0003` links straight to it):
-  - *Summary*: what fired, with the matched text highlighted and *where it matched* in the raw event data; decoded
-    `-EncodedCommand` / `FromBase64String` payloads; how the score was built; whether the user was active, locked or
-    away at that moment; events per day against the baseline; the rule's next steps and common benign causes; ATT&CK
-    names and tactics; a ready-to-paste allowlist snippet; and **Copy as Markdown** for reports.
-  - *Evidence*: every evidence event with its raw EventData. *Context*: the exported events around the finding
-    (±1–60 min, same user / same program). *Process tree*: parents and children of the processes involved (Sysmon 1
-    and Security 4688). *Related*: findings that share evidence, entity, pattern, user or time, and matching
-    programs, services, tasks, autoruns and listeners.
-- **Timeline**: hourly volume by category, with markers for boots, sleep, network changes and findings. Drag the
-  slider to set the time range for the other views.
-- **Pattern of life**: weekly rhythm, daily sessions, top applications and networks. A session counts as *active*
-  only where there's evidence of a user, such as a logon or unlock, a user-started program, or SRUM foreground
-  time. Time without evidence shows as *unknown*.
-- **Programs, Network, Services & persistence, Auth & sessions, Errors & health**: one view per area.
-- **Coverage**: how far back each log reaches. Many logs keep only days of history.
-- **Event explorer**: filter, search and export (CSV) the notable events, plus every event near medium and high
+The dashboard opens on the **Summary**, a starting point for spotting what is unusual on this PC rather than a
+security console. `summary.html` holds the same page for printing or sharing with someone who helps you.
+
+- **Summary**:
+  - *How this PC is normally used*: days in use, the usual hours, the main programs and networks, and how much
+    data a typical day sends and receives.
+  - *What stood out*: at most a handful of grouped items, marked **Check this**, **Worth a look** or **Likely
+    routine**. Each says what happened and when, which program started it, why it can matter, why it is often
+    harmless, and what to check. **Show the details** opens the full finding.
+  - *windanal itself*: what the collector and the telemetry script left in the logs. That activity raises no
+    findings and does not count as use of the PC.
+  - *What this report cannot see*: the most important missing sources.
+- **Usual use**: in what share of days the PC was in use in each hour of the day (*usual*, *sometimes*,
+  *rarely*), the day-by-day sessions and any use at unusual times. Usual hours are counted per day, so one busy
+  afternoon does not change them. A session counts as *in use* only where there is evidence of a person: a sign-in
+  or unlock, a program a person started, or keyboard/mouse input in SRUM. Programs that generate input by
+  themselves, and PowerShell started hidden or non-interactive, do not count.
+- **Details**: the full toolset for digging deeper.
+  - *All findings*: the triage queue. Search, filter by rule, status or ATT&CK tactic, group near-identical
+    findings and set a status for a whole group. Keys: `j`/`k` move, `Enter` opens, `1`–`5` set the status.
+    **Export triage** / **Import triage…** move statuses and notes between browsers as a JSON file.
+  - *Timeline*, *Programs*, *Network*, *Autostart & services*, *Sign-ins*, *Errors & crashes*: one view per area.
+    Drag the timeline slider to set the time range for the other detail views.
+  - *What was logged*: how far back each log reaches. Many logs keep only days of history.
+  - *All events*: filter, search and export (CSV) the notable events, plus every event near medium and high
+    findings.
+  - *Key figures*: event counts, coverage and the findings by score (0–100).
+- **Finding details** (the URL `#findings/F0003` links straight to one): first in plain words what happened, whether
+  the PC was in use at that moment, why it can matter, why it is often harmless and what to check. *Technical
+  details* below that has the matched text and where it matched, decoded `-EncodedCommand` / `FromBase64String`
+  payloads, the score, events per day, the rule reference, ATT&CK, triage, an allowlist snippet and **Copy as
+  Markdown**. The other tabs show the raw *Evidence*, the *Context* around it, the *Process tree* and *Related*
   findings.
 
 Triage statuses and notes are stored in the browser (localStorage, per host) and never leave the machine unless you
@@ -146,7 +157,8 @@ export them. They are keyed by rule and entity, so they survive re-running `anal
 
 Detection is rule-based and explainable: each finding says what was observed and what it was compared with. The
 last 14 days are the *detection window*, and the earlier days are the *baseline*. "First seen" only applies to logs
-that actually reach back into the baseline (at least 3 baseline days by default). See [docs/detections.md](docs/detections.md) for every rule.
+that actually reach back into the baseline (at least 3 baseline days by default). Data files from older windanal
+versions still open; they start on *Key figures*. See [docs/detections.md](docs/detections.md) for every rule.
 
 ## Tuning
 
@@ -162,8 +174,8 @@ that actually reach back into the baseline (at least 3 baseline days by default)
   known_good:
     programs: ['(?i)^c:\\program files\\mytool\\']
   ```
-- [config/settings.yaml](config/settings.yaml) controls the detection-window length, spike thresholds, active hours
-  (learned or fixed) and export size, including how much raw evidence and surrounding context the dashboard gets
+- [config/settings.yaml](config/settings.yaml) controls the detection-window length, spike thresholds, how usual hours
+  are learned (or fixed) and export size, including how much raw evidence and surrounding context the dashboard gets
   (`export.detail_value_chars`, `export.context_*`).
 - After editing either file, re-run `analyze`. You don't need to collect again.
 
@@ -171,7 +183,8 @@ that actually reach back into the baseline (at least 3 baseline days by default)
 
 ```
 collector/    Invoke-WindanalCollect.ps1, Enable-WindanalTelemetry.ps1, lib/
-windanal/     analyzer: ingest, normalize, srum, features/, detect/ (rules + rule_docs.yaml), export, validate; catalog/events.yaml
+windanal/     analyzer: ingest, normalize, srum, self_activity, features/, detect/ (rules + rule_docs.yaml), summary,
+              report_html (summary.html), export, validate; catalog/events.yaml, glossary.yaml
 config/       allowlist.yaml.example (copy to allowlist.yaml, gitignored), settings.yaml
 schema/       collection.schema.json, dashboard_data.schema.json
 dashboard/    index.html, css/, js/ (views/), vendor/echarts.min.js, data/ (generated, gitignored)

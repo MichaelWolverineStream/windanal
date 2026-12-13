@@ -1,7 +1,9 @@
 """windanal — Windows event-log analysis: normal-use profiling and anomaly detection."""
 
 __version__ = "0.1.0"
-SCHEMA_VERSION = 1
+# dashboard_data.json contract version (the collection format has its own, see schema/collection.schema.json).
+# 2: activity.usual_hours replaces activity.active_hours; adds summary and glossary.
+SCHEMA_VERSION = 2
 
 CATEGORIES = (
     "auth", "process", "service", "persistence", "network", "firewall", "security_product",

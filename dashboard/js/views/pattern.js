@@ -1,31 +1,13 @@
-/* Pattern of life ("normal use"): day-of-week x hour heatmap with the learned active-hours band,
- * per-day session Gantt, top apps, networks. */
+/* Usual use: share of days with use per hour of the day (usual / sometimes / rarely), daily sessions with the
+ * usual hours shaded, unusual times (off_hours_activity findings), top apps and networks. */
 (function (global) {
   'use strict';
   var WA = global.WA;
   var DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  var STATES = [['active', 'Active'], ['locked', 'Locked'], ['sleep', 'Sleep'], ['off', 'Off'], ['unknown', 'Unknown']];
+  var STATES = [['active', 'In use'], ['locked', 'Locked'], ['sleep', 'Asleep'], ['off', 'Off'], ['unknown', 'On, no sign of use']];
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hh(h) { return pad(h) + ':00'; }
-
-  /** Pure: minutes of 'active' time per day that fall outside the learned active hours [start,end). */
-  WA.offHoursMinutes = function (daily, ah) {
-    return daily.map(function (day) {
-      var off = 0;
-      day.segments.forEach(function (s) {
-        if (s.state !== 'active') return;
-        var a = WA.time.parse(s.start_utc), b = WA.time.parse(s.end_utc);
-        for (var t = a; t < b;) {
-          var p = WA.time.parts(t), next = Math.min(b, t + (60 - p.mi) * 60000 - p.s * 1000);
-          var inside = ah.start <= ah.end ? (p.h >= ah.start && p.h < ah.end) : (p.h >= ah.start || p.h < ah.end);
-          if (!inside) off += (next - t) / 60000;
-          t = next;
-        }
-      });
-      return { date: day.date, active: day.active_minutes, off: Math.round(off) };
-    });
-  };
 
   /** Pure: Gantt rows. For each day, clip segments to [local midnight, +24h) and express as hours-of-day. */
   WA.ganttData = function (daily) {
@@ -40,35 +22,33 @@
     return rows;
   };
 
-  function heatOption(t) {
-    var a = WA.data.activity, ah = a.active_hours, vals = a.heatmap.values, max = 1;
-    var data = vals.map(function (v) { if (v[2] > max) max = v[2]; return [v[1], v[0], v[2]]; });
-    var hours = []; for (var h = 0; h < 24; h++) hours.push(pad(h));
+  /** Bars: share of days with use in each local hour, coloured usual / sometimes / rarely. */
+  function hoursOption(t) {
+    var a = WA.data.activity, uh = a.usual_hours || {}, share = uh.share_by_hour || [], days = uh.days_by_hour || [];
+    var hours = [], bars = [];
+    for (var h = 0; h < 24; h++) {
+      var cls = WA.inv.hourClass(h, a);
+      hours.push(pad(h));
+      bars.push({ value: Math.round((share[h] || 0) * 100), cls: cls,
+        itemStyle: { color: cls === 'rare' ? t.axis : t.accent, opacity: cls === 'occasional' ? 0.45 : 1, borderRadius: [3, 3, 0, 0] } });
+    }
     var ax = WA.charts.axisStyle(t), base = WA.charts.base(t);
-    var areas = ah.start < ah.end ? [[{ xAxis: pad(ah.start) }, { xAxis: pad(ah.end - 1) }]] :
-      [[{ xAxis: pad(ah.start) }, { xAxis: '23' }], [{ xAxis: '00' }, { xAxis: pad(Math.max(0, ah.end - 1)) }]];
+    var word = { usual: 'usual', occasional: 'sometimes', rare: 'rarely' };
     return Object.assign(base, {
-      grid: { left: 52, right: 90, top: 36, bottom: 32 },
-      xAxis: { type: 'category', data: hours, splitArea: { show: false }, axisLabel: { color: t.ink2 }, axisLine: ax.axisLine, axisTick: { show: false },
-        name: 'hour of day (host local)', nameLocation: 'middle', nameGap: 22, nameTextStyle: { color: t.ink2 } },
-      yAxis: { type: 'category', data: DOW, inverse: true, axisLabel: { color: t.ink2 }, axisLine: { show: false }, axisTick: { show: false } },
-      visualMap: { min: 0, max: Math.ceil(max), calculable: false, orient: 'vertical', right: 6, top: 'middle', itemHeight: 140, itemWidth: 12,
-        text: ['more', 'less'], textStyle: { color: t.ink2 }, inRange: { color: t.seq }, formatter: function (v) { return Math.round(v); } },
+      grid: { left: 48, right: 16, top: 16, bottom: 40 },
+      xAxis: { type: 'category', data: hours, axisLabel: { color: t.ink2 }, axisLine: ax.axisLine, axisTick: { show: false },
+        name: 'hour of the day (local time)', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: t.ink2 } },
+      yAxis: { type: 'value', max: 100, axisLabel: { color: t.ink2, formatter: '{value} %' }, axisLine: { show: false }, splitLine: ax.splitLine },
       tooltip: Object.assign(base.tooltip, { trigger: 'item', formatter: function (p) {
-        if (p.seriesType !== 'heatmap') return '';
-        return WA.charts.tip(DOW[p.data[1]] + ' ' + hh(p.data[0]), [{ label: 'Avg active minutes', value: String(p.data[2]) }]);
+        return WA.charts.tip(hours[p.dataIndex] + ':00 – ' + (word[p.data.cls] || ''), [
+          { label: 'Days with use in this hour', value: (days[p.dataIndex] || 0) + ' of ' + (uh.days_observed || 0) }]);
       } }),
-      series: [
-        { type: 'heatmap', name: 'Active minutes', data: data, itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 3 }, emphasis: { itemStyle: { borderColor: t.ink } } },
-        { type: 'scatter', name: 'Learned active hours', data: [], silent: true, tooltip: { show: false }, z: 10,
-          markArea: { silent: true, z: 10, itemStyle: { color: 'rgba(0,0,0,0)', borderColor: t.ink, borderWidth: 1.5, borderType: 'dashed' },
-            label: { show: true, position: 'top', color: t.ink, fontSize: 11, formatter: 'Learned active hours ' + hh(ah.start) + '–' + hh(ah.end) }, data: areas } }
-      ]
+      series: [{ type: 'bar', data: bars, barCategoryGap: '20%' }]
     });
   }
 
   function ganttOption(t) {
-    var a = WA.data.activity, daily = a.daily, ah = a.active_hours;
+    var a = WA.data.activity, daily = a.daily;
     var rows = WA.ganttData(daily);
     var colors = { active: t.series[0], locked: t.series[3], sleep: t.series[6], off: t.grid, unknown: t.axis };
     var cats = daily.map(function (d) { var p = WA.time.parts(WA.time.localDayStart(d.date) + 12 * 3600000); return d.date.slice(5) + ' ' + DOW[p.dow]; });
@@ -84,12 +64,16 @@
       return { type: 'custom', name: s[1], renderItem: render, itemStyle: itemStyle, encode: { x: [0, 1], y: 2 }, z: 3,
         data: rows.filter(function (r) { return r.state === st; }).map(function (r) { return { value: [r.h0, r.h1, r.day, r.t0, r.t1, st] }; }) };
     });
-    var areas = ah.start < ah.end ? [[{ xAxis: ah.start }, { xAxis: ah.end }]] : [[{ xAxis: ah.start }, { xAxis: 24 }], [{ xAxis: 0 }, { xAxis: ah.end }]];
-    series.push({ type: 'scatter', name: 'Learned active hours', data: [], silent: true, tooltip: { show: false }, z: 1,
+    var areas = WA.fmt.hourRanges(WA.inv.usualHours(a)).reduce(function (out, r) {
+      if (r[1] > r[0] || r[1] === 24) out.push([{ xAxis: r[0] }, { xAxis: r[1] || 24 }]);
+      else { out.push([{ xAxis: r[0] }, { xAxis: 24 }]); if (r[1] > 0) out.push([{ xAxis: 0 }, { xAxis: r[1] }]); }
+      return out;
+    }, []);
+    series.push({ type: 'scatter', name: 'Usual hours', data: [], silent: true, tooltip: { show: false }, z: 1,
       markArea: { silent: true, z: 1, itemStyle: { color: t.band, borderColor: t.accent, borderType: 'dashed', borderWidth: 1 },
-        label: { show: true, position: 'insideTop', color: t.ink2, fontSize: 11, formatter: 'Learned active hours' }, data: areas } });
+        label: { show: false }, data: areas } });
     return Object.assign(base, {
-      legend: { data: STATES.map(function (s) { return s[1]; }).concat(['Learned active hours']), top: 0, textStyle: { color: t.ink2 }, itemWidth: 14, itemHeight: 10, inactiveColor: t.axis },
+      legend: { data: STATES.map(function (s) { return s[1]; }).concat(['Usual hours']), top: 0, textStyle: { color: t.ink2 }, itemWidth: 14, itemHeight: 10, inactiveColor: t.axis },
       grid: { left: 84, right: 20, top: 34, bottom: 28 },
       xAxis: { type: 'value', min: 0, max: 24, interval: 2, axisLabel: { color: t.ink2, formatter: function (v) { return hh(v); } }, axisLine: ax.axisLine, splitLine: ax.splitLine },
       yAxis: { type: 'category', data: cats, inverse: true, axisLabel: { color: t.ink2 }, axisLine: { show: false }, axisTick: { show: false } },
@@ -127,29 +111,46 @@
     });
   }
 
+  function unusualTimes(c) {
+    var found = (WA.data.findings || []).filter(function (f) { return f.rule === 'off_hours_activity'; })
+      .sort(function (a, b) { return (WA.time.parse(b.t_start) || 0) - (WA.time.parse(a.t_start) || 0); });
+    var sec = WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Use at unusual times' }));
+    if (!found.length) {
+      sec.appendChild(WA.h('p', { text: 'No use at hours when this PC is rarely used.' }));
+    } else {
+      var ul = WA.h('ul', { class: 's-findings' });
+      found.forEach(function (f) {
+        ul.appendChild(WA.h('li', null, WA.h('button', { class: 'linklike', type: 'button', onclick: function () { WA.drawer.openFinding(f); } },
+          WA.time.fmtIso(f.t_start) + ' – ' + WA.time.fmtIso(f.t_end, 'time')), ' ', WA.sevChip(f.severity), WA.h('div', { class: 'muted', text: f.why })));
+      });
+      sec.appendChild(ul);
+    }
+    c.appendChild(sec);
+  }
+
   WA.registerView({
-    id: 'pattern', title: 'Pattern of life',
+    id: 'pattern', title: 'Usual use', filters: false,
     render: function (c, d) {
-      var a = d.activity, ah = a.active_hours;
-      c.appendChild(WA.h('p', { class: 'view-note', text: 'What normal use looks like on this host. Active hours were ' + (ah.source === 'learned' ? 'learned from the data (smallest band covering ' + Math.round(ah.coverage * 100) + '% of activity)' : 'fixed by configuration') + ': ' + hh(ah.start) + '–' + hh(ah.end) + ' host local time. Activity outside that band is what the detectors treat as unusual.' }));
-      var heat = WA.h('div', { class: 'chart', style: { height: '300px' }, role: 'img', 'aria-label': 'Heatmap of average active minutes by weekday and hour' });
-      c.appendChild(WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Weekly rhythm' }), WA.h('div', { class: 'sub', text: 'Average active minutes per hour of the week; dashed box marks the learned active hours.' }), heat));
-      WA.charts.mount(heat, heatOption);
+      var a = d.activity, uh = a.usual_hours, usual = WA.fmt.hourRangeText(WA.inv.usualHours(a));
+      var intro;
+      if (uh && uh.source === 'learned' && !uh.enough_data) intro = 'Only ' + uh.days_observed + ' days show use of this PC, too few to tell usual hours from unusual ones.';
+      else if (uh && uh.source === 'fixed') intro = 'Usual hours are set in the settings: ' + usual + '.';
+      else intro = 'Learned from ' + (uh ? uh.days_observed + ' days with use' : 'the logs') + ': this PC is usually used ' + (usual || 'at no particular time') +
+        '. Use in hours marked "rarely" is what stands out.';
+      c.appendChild(WA.h('p', { class: 'view-note', text: intro }));
+      if (uh) {
+        var hrs = WA.h('div', { class: 'chart', style: { height: '240px' }, role: 'img', 'aria-label': 'Share of days with use per hour of the day' });
+        c.appendChild(WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Hours of the day' }),
+          WA.h('div', { class: 'sub', text: 'On how many of the days with use the PC was in use in each hour. Blue: usual. Pale: sometimes. Gray: rarely or never.' }), hrs));
+        WA.charts.mount(hrs, hoursOption);
+      }
 
       var gh = Math.max(220, a.daily.length * 24 + 80);
       var gantt = WA.h('div', { class: 'chart', style: { height: gh + 'px' }, role: 'img', 'aria-label': 'Daily session timeline' });
-      c.appendChild(WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Daily sessions' }), WA.h('div', { class: 'sub', text: 'One row per local day: when the machine was in use, locked, asleep or off. Hover a bar for exact times.' }), gantt));
+      c.appendChild(WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Day by day' }), WA.h('div', { class: 'sub', text: 'When the PC was in use, locked, asleep or off; usual hours are shaded. Hover a bar for exact times.' }), gantt));
       WA.charts.mount(gantt, ganttOption);
 
-      var off = WA.offHoursMinutes(a.daily, ah).filter(function (r) { return r.off > 0; });
-      if (off.length) {
-        var tb = WA.table.create({ label: 'Activity outside learned hours', filter: false, counterLabel: 'days', rowHeight: 26, maxHeight: 200,
-          columns: [{ key: 'date', title: 'Local date', width: 120, get: function (r) { return r.date; } },
-            { key: 'off', title: 'Active minutes outside learned hours', width: 260, align: 'right', get: function (r) { return r.off; } },
-            { key: 'active', title: 'Total active minutes', width: 170, align: 'right', get: function (r) { return r.active; } }],
-          rows: off, defaultSort: { key: 'off', dir: 'desc' } });
-        c.appendChild(WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Use outside the learned hours' }), WA.h('div', { class: 'sub', text: 'Days with any active time outside ' + hh(ah.start) + '–' + hh(ah.end) + '.' }), tb.el));
-      }
+      unusualTimes(c);
 
       var apps = WA.h('div', { class: 'chart', style: { height: Math.max(160, Math.min(15, a.top_apps.length) * 26 + 40) + 'px' }, role: 'img', 'aria-label': 'Top applications by ' + appsMetric().label });
       var nets = WA.table.create({ label: 'Networks', filter: false, counterLabel: 'networks', maxHeight: 300,
@@ -160,8 +161,8 @@
           { key: 'connects', title: 'Connects', width: 90, align: 'right', get: function (n) { return n.connects; } }],
         rows: a.networks, defaultSort: { key: 'connects', dir: 'desc' } });
       c.appendChild(WA.h('div', { class: 'grid two' },
-        WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Top applications' }), WA.h('div', { class: 'sub', text: appsMetric().key === 'launches' ? 'Launch count (foreground time needs SRUM, which an elevated collection provides).' : 'Foreground time (source: SRUM, events or prefetch, shown on hover).' }), apps),
-        WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Networks' }), WA.h('div', { class: 'sub', text: 'Networks this host has joined.' }), nets.el)));
+        WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Most used programs' }), WA.h('div', { class: 'sub', text: appsMetric().key === 'launches' ? 'How often each program was started (screen time needs the SRUM database, which an administrator collection provides).' : 'Time each program was in the foreground.' }), apps),
+        WA.h('section', { class: 'card' }, WA.h('h3', { text: 'Networks' }), WA.h('div', { class: 'sub', text: 'Networks this PC has joined.' }), nets.el)));
       WA.charts.mount(apps, appsOption);
     }
   });

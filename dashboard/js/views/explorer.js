@@ -244,7 +244,7 @@
   }
 
   WA.registerView({
-    id: 'explorer', title: 'Event explorer',
+    id: 'explorer', title: 'All events',
     render: function (c, d) {
       host = c; ui = X.emptyUi(); cur = null; facets = [];
       c.classList.add('explorer');

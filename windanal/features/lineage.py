@@ -265,7 +265,7 @@ def build_process_trees(ctx: AnalysisContext, findings: list[Finding]) -> dict[s
         (rows["channel"] == "Security") & (rows["event_id"] == 4688))
     if not relevant.any():
         return {}
-    lin = Lineage(ev)
+    lin = getattr(ctx, "cache", {}).get("lineage") or Lineage(ev)
     if not lin.procs:
         return {}
     by_key = {k: i for i, k in zip(rows.index, rows["_key"], strict=False)}

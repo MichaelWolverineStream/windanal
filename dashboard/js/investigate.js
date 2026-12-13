@@ -6,7 +6,7 @@
  *   highlight(text, indicators) -> [{text, mark, name}]    indicator matches, case-insensitive, merged
  *   shape(entity), fingerprint(f), groupFindings(list, mode), relatedFindings(f, all, opts)
  *   allowlistSnippet(f) -> YAML text            findingMarkdown(f, ctx) -> Markdown text
- *   presenceAt(ms, activity) -> {state, outsideActiveHours, localHour}
+ *   presenceAt(ms, activity) -> {state, hourClass, unusualHour, localHour}   hourClass(h, activity), usualHours(activity)
  *   eventsAround(t0, t1, minutes) -> row indices      occurrenceSeries(f, evidenceMs, startMs, endMs)
  */
 (function (global) {
@@ -252,17 +252,33 @@
   };
 
   // ---------------------------------------------------------------- presence, context, occurrences
-  function inHours(h, ah) {
+  /** 'usual' | 'occasional' | 'rare' | null for a local hour, from activity.usual_hours (or an older file's active_hours band). */
+  I.hourClass = function (h, activity) {
+    var uh = activity && activity.usual_hours;
+    if (uh && uh.rare) {
+      if (uh.source === 'learned' && !uh.enough_data) return null;
+      return uh.usual.indexOf(h) >= 0 ? 'usual' : uh.rare.indexOf(h) >= 0 ? 'rare' : 'occasional';
+    }
+    var ah = activity && activity.active_hours;
     if (!ah || ah.start === undefined || ah.end === undefined || ah.start === ah.end) return null;
-    return ah.start < ah.end ? h >= ah.start && h < ah.end : h >= ah.start || h < ah.end;
-  }
-  /** User presence at an instant from activity.daily segments: {state: active|locked|sleep|off|unknown|null, outsideActiveHours, localHour}. */
+    var inside = ah.start < ah.end ? h >= ah.start && h < ah.end : h >= ah.start || h < ah.end;
+    return inside ? 'usual' : 'rare';
+  };
+  /** Usual local hours of activity (older files: the active_hours band). */
+  I.usualHours = function (activity) {
+    var uh = activity && activity.usual_hours, ah = activity && activity.active_hours, out = [];
+    if (uh && uh.usual) return uh.usual.slice();
+    if (!ah || ah.start === ah.end) return out;
+    for (var h = 0; h < 24; h++) if (I.hourClass(h, activity) === 'usual') out.push(h);
+    return out;
+  };
+  /** User presence at an instant from activity.daily segments: {state: active|locked|sleep|off|unknown|null, hourClass, unusualHour, localHour}. */
   I.presenceAt = function (ms, activity) {
-    var res = { state: null, outsideActiveHours: null, localHour: null, segment: null };
+    var res = { state: null, hourClass: null, unusualHour: null, localHour: null, segment: null };
     if (ms === null || ms === undefined || !activity) return res;
     res.localHour = WA.time.parts(ms).h;
-    var inside = inHours(res.localHour, activity.active_hours);
-    res.outsideActiveHours = inside === null ? null : !inside;
+    res.hourClass = I.hourClass(res.localHour, activity);
+    res.unusualHour = res.hourClass === null ? null : res.hourClass === 'rare';
     (activity.daily || []).some(function (d) {
       return (d.segments || []).some(function (s) {
         var a = WA.time.parse(s.start_utc), b = WA.time.parse(s.end_utc);

@@ -82,6 +82,38 @@ Describe 'New-WaRunDirectory' {
     }
 }
 
+Describe 'Get-WaWindanalHistory' {
+    It 'lists earlier runs (with or without a manifest) and telemetry backups, skipping the current run' {
+        $out = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $done = Join-Path $out 'H_20261212-100000'
+        $aborted = Join-Path $out 'H_20261212-110000'
+        $current = Join-Path $out 'H_20261213-100000'
+        $tel = Join-Path $out 'telemetry'
+        foreach ($d in @($done, $aborted, $current, $tel)) { New-Item -ItemType Directory -Path $d | Out-Null }
+        Set-Content -LiteralPath (Join-Path $done 'manifest.json') -Encoding UTF8 -Value (
+            '{"collector":{"name":"windanal-collector","pid":4242},"collected_utc":"2026-12-12T10:00:00.0000000Z","duration_seconds":61.5}')
+        Set-Content -LiteralPath (Join-Path $aborted 'collector.log') -Value 'started'
+        Set-Content -LiteralPath (Join-Path $current 'manifest.json') -Encoding UTF8 -Value '{"collector":{"name":"windanal-collector"}}'
+        Set-Content -LiteralPath (Join-Path $tel 'telemetry-backup-20261212-090000.json') -Encoding UTF8 -Value (
+            '{"tool":"windanal-telemetry","createdUtc":"2026-12-12T09:00:00.0000000Z"}')
+        Set-Content -LiteralPath (Join-Path $tel 'telemetry-backup-20261212-090001.json') -Encoding UTF8 -Value '{"tool":"other"}'
+
+        $h = Get-WaWindanalHistory -OutDir $out -TelemetryDir $tel -ExcludeRunDir $current
+        @($h.collections).Count | Should -Be 2
+        $m = @($h.collections | Where-Object { $_.pid -eq 4242 })
+        $m[0].start_utc | Should -Be '2026-12-12T10:00:00.0000000Z'
+        $m[0].duration_seconds | Should -Be 61.5
+        @($h.collections | Where-Object { $null -eq $_.pid }).Count | Should -Be 1
+        @($h.telemetry).Count | Should -Be 1
+        $h.telemetry[0].created_utc | Should -Be '2026-12-12T09:00:00.0000000Z'
+    }
+    It 'returns empty lists when the folders do not exist' {
+        $h = Get-WaWindanalHistory -OutDir (Join-Path $TestDrive 'nope') -TelemetryDir (Join-Path $TestDrive 'nope2')
+        @($h.collections).Count | Should -Be 0
+        @($h.telemetry).Count | Should -Be 0
+    }
+}
+
 Describe 'Reset-WaAcl' {
     BeforeEach {
         $script:WaElevated = $true

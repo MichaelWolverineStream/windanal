@@ -107,6 +107,15 @@ def test_user_activity_includes_interactive_logons_only():
     assert ua["logon_type"].tolist() == ["2", "10"]
 
 
+def test_hidden_or_noninteractive_powershell_is_not_a_person():
+    ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    hidden = proc("2026-12-13T05:00:00Z", ps, parent=r"C:\Windows\explorer.exe",
+                  cmdline="powershell -nologo -noprofile -windowstyle hidden -command Get-AppxPackage")
+    noni = proc("2026-12-13T05:01:00Z", ps, parent=r"C:\Windows\explorer.exe", cmdline="powershell -NonI -c Get-Date")
+    typed = proc("2026-12-13T05:02:00Z", ps, parent=r"C:\Windows\explorer.exe", cmdline="powershell")
+    assert user_activity_events(make_ctx([hidden, noni, typed]))["cmdline"].tolist() == ["powershell"]
+
+
 # ---------------------------------------------------------------------------------------------
 # off_hours_activity
 # ---------------------------------------------------------------------------------------------
@@ -123,17 +132,46 @@ def test_off_hours_logon_at_0300_fires_and_1000_does_not():
     quiet = off_hours_activity(make_ctx([*_habit(), logon("2026-12-13T09:00:00Z", logon_type="2")]))  # 10:00 local
     assert quiet == []
     (f,) = off_hours_activity(make_ctx([*_habit(), logon("2026-12-13T02:00:00Z", logon_type="2")]))  # 03:00 local
-    assert f.rule == "off_hours_activity" and f.severity == "low" and f.entity == "2026-12-13"
-    assert "03" in f.why and f.attack == ["T1078"]
+    assert f.rule == "off_hours_activity" and f.severity == "low" and f.entity.startswith("2026-12-13 03:00")
+    assert "03:00" in f.why and "a sign-in" in f.why and f.attack == ["T1078"]
 
 
 def test_off_hours_rdp_logon_is_medium():
     (f,) = off_hours_activity(make_ctx([*_habit(), logon("2026-12-13T02:00:00Z", logon_type="10")]))
-    assert f.severity == "medium"
+    assert f.severity == "medium" and f.title == "Remote sign-in at an unusual time"
+
+
+def test_off_hours_single_program_start_at_night_is_not_a_finding():
+    app = r"C:\Program Files\App\a.exe"
+    one = proc("2026-12-13T02:00:00Z", app, parent=r"C:\Windows\explorer.exe")
+    assert off_hours_activity(make_ctx([*_habit(), one])) == []
+    three = [proc(f"2026-12-13T02:{m:02d}:00Z", app, parent=r"C:\Windows\explorer.exe") for m in (0, 10, 20)]
+    (f,) = off_hours_activity(make_ctx([*_habit(), *three]))
+    assert "3 program starts" in f.why
 
 
 def test_off_hours_without_activity_is_empty():
     assert off_hours_activity(make_ctx([])) == []
+
+
+def test_usual_hours_count_days_so_a_one_day_burst_does_not_move_them():
+    from windanal.features.activity import build_segments, usual_hours
+    habit = [logon(f"2026-12-{day:02d}T{hour:02d}:00:00Z", logon_type="2")
+             for day in range(2, 12) for hour in (8, 10, 12)]  # 09, 11, 13 local on ten days
+    app = r"C:\Program Files\Git\usr\bin\git.exe"
+    burst = [proc(pd.Timestamp("2026-12-13T14:00:00Z") + pd.Timedelta(seconds=i), app,
+                  parent=r"C:\Program Files\Git\bin\bash.exe") for i in range(500)]  # 15:00 local, one day
+    ctx = make_ctx([*habit, *burst])
+    uh = usual_hours(ctx, build_segments(ctx))
+    assert uh["usual"] == [9, 11, 13] and uh["days_observed"] == 11
+    assert 14 in uh["occasional"] and {3, 15} <= set(uh["rare"]) and uh["enough_data"]
+
+
+def test_hour_ranges_wrap_past_midnight():
+    from windanal.features.activity import format_hour_ranges, hour_ranges
+    assert hour_ranges([8, 9, 10, 20, 21, 22, 23, 0]) == [(8, 11), (20, 1)]
+    assert format_hour_ranges([23, 0, 1, 2, 3, 4, 5, 6]) == "23:00–07:00"
+    assert format_hour_ranges(list(range(24))) == "all day"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -169,6 +207,14 @@ def test_egress_spike_needs_a_new_peak_over_the_whole_history():
     assert f.severity == "medium" and f.entity == app and f.count == 1
     assert f.t_start == pd.Timestamp("2026-12-13T11:00:00Z")
     assert "1.4 GB" in f.why and "860.2 MB" in f.why  # peak hour and the previous record
+    assert "Sun 13 Dec 12:00" in f.why  # local time (UTC+1), in words
+
+
+def test_egress_spike_names_unattributed_traffic_in_words():
+    app = "unattributed traffic (srum id 1)"
+    rows = _srum_daily(app, 2) + [("2026-12-13T11:00:00Z", app, 5000 * MB)]
+    (f,) = [f for f in egress_spikes(_srum_ctx(rows)) if f.rule == "egress_spike"]
+    assert f.why.startswith("Traffic that Windows recorded without a program name (SRUM id 1) sent 4.7 GB in one hour")
 
 
 def test_egress_spike_clusters_hours_and_baseline_days_are_low():

@@ -7,10 +7,17 @@ baseline:
 
 active_hours:
   mode: learned              # learned | fixed
-  fixed: {start: 8, end: 18}
-  coverage: 0.95             # learned: smallest hour band covering this share of user activity
+  fixed: {start: 8, end: 18} # fixed: these local hours are "usual", all others "rare"
+  # learned: per local hour, the share of days with use (>= min_active_minutes active in that hour)
+  usual_coverage: 0.90       # usual hours = the fewest hours holding this share of all used day-hours
+  rare_share: 0.10           # rare hours = used on < this share of days and not next to a usual hour
+  min_days: 7                # fewer days with use: too little history, unusual-time findings are not raised
+  min_active_minutes: 5
   idle_minutes: 60           # session time without user-activity evidence for this long counts as unknown
   min_input_seconds: 10      # SRUM hour counts as user activity only with at least this much keyboard/mouse input
+  # an app reporting near-identical input every hour (spread <= max_spread of the median) for >= min_hours
+  # in a row is a program generating input (hooks, controllers), not a person
+  machine_input: {min_hours: 3, max_spread: 0.05}
 
 detections:
   hourly_spike: {z: 4.0, min_count: 20, min_ratio: 5.0, max_findings: 10}

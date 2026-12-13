@@ -1,4 +1,4 @@
-# windanal data contracts (schema_version 1)
+# windanal data contracts (collection schema_version 1, dashboard_data schema_version 2)
 
 This document is the **source of truth** for every file exchanged between the collector
 (PowerShell), the analyzer (Python) and the dashboard (static JS). Machine-checkable versions
@@ -12,7 +12,8 @@ General rules
   `*_local` fields are ISO-8601 with the host's UTC offset at that instant (e.g. `2026-12-01T09:15:02.1234567+01:00`).
 - Missing/unknown values are JSON `null`, never `""`, `"-"`, or `"N/A"` (the collector normalises these).
 - Every collected record carries `host` so multiple hosts can be merged later.
-- Every top-level JSON document carries `schema_version: 1`. Bump it on any breaking change.
+- Every top-level JSON document carries `schema_version`: `1` for the collection files (§1), `2` for
+  `dashboard_data.json` (§5). Bump it on any breaking change.
 - **Locale independence**: analysis must use numeric IDs and structured fields, never rendered
   message text (the OS UI language can vary). `message` exists only for human display.
 
@@ -38,7 +39,7 @@ Consumers must use `manifest.channels[].file` rather than re-deriving names.
 | Field | Type | Notes |
 |---|---|---|
 | `schema_version` | int | `1` |
-| `collector` | object | `{name:"windanal-collector", version, ps_version, ps_edition}` |
+| `collector` | object | `{name:"windanal-collector", version, ps_version, ps_edition, pid, repo_root}`; `pid` and `repo_root` (the folder holding `collector\`) let the analyzer recognise windanal's own activity |
 | `host` | object | `{name, fqdn, os_caption, os_version, os_build, domain, domain_joined}` |
 | `timezone` | object | `{id, display, base_utc_offset_minutes, current_utc_offset_minutes, supports_dst}` |
 | `collected_utc` | string | collection start |
@@ -50,6 +51,7 @@ Consumers must use `manifest.channels[].file` rather than re-deriving names.
 | `snapshots` | array | `{name, file, status, count, error}`; `status` ∈ `ok, denied, error, skipped` |
 | `errors` | array | `{stage, target, message}` — every non-fatal error the collector hit |
 | `duration_seconds` | number | |
+| `history` | object | optional. Earlier windanal activity on this machine: `{collections: [{start_utc, duration_seconds, pid}], telemetry: [{created_utc, file}]}`, read from the other run folders in the output folder and from `Enable-WindanalTelemetry` backups. Empty in `-EvtxPath` mode. Older collections lack it; the analyzer then reads the sibling run folders and `<output>\telemetry\` of the same host itself |
 
 `channels[]` — one entry for **every channel considered** (including denied/disabled ones, so coverage can be reported):
 
@@ -192,14 +194,20 @@ Notes from real databases:
   focus overnight); keyboard/mouse input time follows the day. Session "active" time therefore uses only
   App Timeline hours with at least `active_hours.min_input_seconds` of input; the Top applications chart
   still ranks by in-focus time.
+- Some apps report input that no person makes: Discord logged ~370 s of input in every hour of a night,
+  without focus time. Runs of at least `active_hours.machine_input.min_hours` consecutive hourly records
+  of one app whose input differs by at most `max_spread` of their median are not counted as evidence.
 - App names are normalised: lower case; App Timeline program ids (`!!discord.exe!<date>!<hash>!`)
   become the exe name, packaged ids (`<package full name>!<app id>!<exe>!…`) become `package (exe)`
   for every version, package full names become the package family name; `\device\harddiskvolumeN\`
   becomes `c:\` for the volume that holds `\windows\` (other volumes keep the device path, since the
   drive letter is not recorded). Egress rows are merged per program (version folders stripped).
-- An `AppId` that is missing from the id map, or present without a name, is shown as `appid:N`.
-  `appid:1` is such an unnamed entry and can carry a large share of all bytes (kernel-mode
-  traffic is a plausible but unconfirmed explanation).
+- An `AppId` that is present in the id map without a name is shown as `unattributed traffic (srum id N)`,
+  one that is missing from the map as `unknown app (srum id N)`. On Windows 11, id 1 is such an unnamed entry
+  that carries, hour by hour, the total of all traffic: the named apps add up to 85–100 % of it (typically ~98 %)
+  and never exceed it. It is not extra traffic (and not the `System` process, which has its own entry). Unnamed
+  apps that look like that in at least 90 % of their hours are dropped from `network_usage`, so totals are not
+  counted twice.
 
 ---
 
@@ -324,10 +332,15 @@ baseline:
   min_coverage_days: 3    # first-seen only for logs whose retention covers >= this many baseline days
 active_hours:
   mode: learned           # learned | fixed
-  fixed: {start: 8, end: 18}
-  coverage: 0.95          # learned: smallest hour band covering this share of user activity
+  fixed: {start: 8, end: 18}  # fixed: these local hours are "usual", all others "rare"
+  # learned: per local hour, the share of days with use (>= min_active_minutes of active time in that hour)
+  usual_coverage: 0.90    # usual hours = the fewest hours holding this share of all used day-hours (ties included)
+  rare_share: 0.10        # rare hours = used on < this share of days and not next to a usual hour
+  min_days: 7             # fewer days with use: too little history, off_hours_activity stays silent
+  min_active_minutes: 5
   idle_minutes: 60        # session time without user-activity evidence for this long counts as unknown
   min_input_seconds: 10   # SRUM hour counts as user activity only with at least this much keyboard/mouse input
+  machine_input: {min_hours: 3, max_spread: 0.05}  # near-identical input every hour from one app = a program, not a person
 detections:
   hourly_spike: {z: 4.0, min_count: 20, min_ratio: 5.0, max_findings: 10}
   brute_force: {threshold: 10, window_minutes: 10}
@@ -351,15 +364,24 @@ export:
 |---|---|
 | `events.parquet` | every normalised event (columns below) |
 | `findings.json` / `findings.csv` | the `findings` array from §5 |
+| `summary.html` | the `summary` section (§5) as one static, printable page: no scripts (a CSP forbids them), every log string HTML-escaped |
 | `dashboard_data.json` | §5 |
 | `dashboard_data.js` | `window.WINDANAL_DATA = <dashboard_data.json>;` — also copied to `dashboard/data/dashboard_data.js` |
 
 `events.parquet` columns: `ts_utc` (timestamp UTC), `ts_local` (string), `local_date` (string `YYYY-MM-DD`),
 `local_hour` (int), `local_dow` (int, 0=Mon), `host, channel, provider, event_id, level, record_id, pid, tid,
 user_sid, catalog_id, category, subcategory, severity, tags` (list), `summary`, all §2.3 entities + derived ones,
-`data_json` (string), `message`, `allowlisted` (bool), `notable` (bool), `finding_ids` (list).
+`data_json` (string), `message`, `allowlisted` (bool), `self_activity` (bool), `notable` (bool), `finding_ids` (list).
 
-`notable` = not allowlisted AND (severity ∈ {low, medium, high} OR level ∈ {1, 2, 3} OR referenced as finding evidence).
+`self_activity` marks windanal's own footprint (`windanal/self_activity.py`): process trees of the collector and
+`Enable-WindanalTelemetry.ps1` runs (and their Pester tests), their PowerShell script blocks and engine events,
+windanal's helper tools started by PowerShell during a recorded run, audit-policy and firewall-setting changes
+within 5 minutes of a telemetry apply, and a Sysmon install that loaded a configuration from a windanal folder.
+Like allowlisted events, these still count in the timeline and coverage but are excluded from detections, from
+user-activity evidence and from context events.
+
+`notable` = not allowlisted, not `self_activity` AND (severity ∈ {low, medium, high} OR level ∈ {1, 2, 3} OR referenced
+as finding evidence).
 
 ---
 
@@ -378,7 +400,7 @@ Further conventions:
 
 ```jsonc
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generated_utc": "…", "generator": {"name": "windanal", "version": "0.1.0"},
   "host": { /* manifest.host */ },
   "timezone": {"id": "W. Europe Standard Time", "offsets": [{"from_utc": "…", "offset_minutes": 60}]},
@@ -401,7 +423,10 @@ Further conventions:
   },
   "activity": {
     "heatmap": {"metric": "active_minutes", "values": [[0, 9, 42.0]]},  // [dow 0=Mon, local hour, value]
-    "active_hours": {"start": 8, "end": 23, "coverage": 0.95, "source": "learned|fixed"},
+    "usual_hours": {"source": "learned|fixed", "share_by_hour": [0.0, …],   // 24 values, share of days with use
+                    "days_by_hour": [0, …], "days_observed": 33,
+                    "usual": [8, 9, …], "occasional": [7, 18], "rare": [0, 1, …], "enough_data": true,
+                    "thresholds": {"usual_coverage": 0.9, "rare_share": 0.1, "min_days": 7}},
     "daily": [{"date": "2026-12-01", "first_activity_utc": "…", "last_activity_utc": "…", "active_minutes": 0,
                "segments": [{"start_utc": "…", "end_utc": "…", "state": "active|locked|sleep|off|unknown"}]}],
     "top_apps": [{"app": "…", "foreground_seconds": 0, "launches": 0, "source": "srum|events|prefetch"}],
@@ -487,7 +512,25 @@ Further conventions:
   "event_details": {"Security#2210176": {"fields": {"user": "…", "task_name": "…"}, "data": {"TaskContent": "…"},
                                          "message": null, "tags": ["task_created"], "user_sid": "S-1-5-…", "pid": 1234}},
   "rules": {"new_service": {"title": "…", "summary": "…", "false_positives": ["…"], "next_steps": ["…"],
-                            "needs": ["security_log"]}},
+                            "needs": ["security_log"],
+                            "plain": {"one": "New background service: {short}", "many": "{n} new background services were installed",
+                                      "why": "…", "fine": "…", "check": ["…"]}}},
+  "glossary": {"Service": "A background program that Windows starts by itself, …"},
+  "summary": {
+    "headline": "2 things to check and 5 worth a look.", "period": "14 Oct 2026 – 13 Dec 2026 (60 days)",
+    "usual_use": {"days_used": 18, "days_total": 60, "usual_hours": [8, …], "usual_text": "08:00–18:00 and 19:00–23:00",
+                  "enough_data": true, "avg_active_minutes": 277, "top_apps": [{"name": "Discord", "app": "discord.exe", "hours": 54.6, "launches": 0}],
+                  "networks": [{"name": "…", "kind": "wifi", "connects": 174}], "typical_sent_bytes": 0, "typical_recv_bytes": 0,
+                  "sentences": ["This PC was in use on 18 of the 60 days …"]},
+    "items": [{"level": "check|look|routine", "level_text": "Check this", "rule": "egress_spike", "title": "…", "what": "…",
+               "when": "Sun 29 Nov, 18:00–19:00", "t_start": "…", "t_end": "…", "count": 2, "findings": ["F0003", "F0004"],
+               "started_by": "claude.exe", "seen": "Seen on 12 days since 18 Oct.", "why": "…", "fine": "…", "check": ["…"], "score": 70.0}],
+    "hidden": {"regular": 6, "for_reference": 24, "more_important": 0, "more_routine": 0},
+    "windanal": {"text": "windanal itself left traces here …", "events": 2860, "collector_runs": 6, "telemetry_changes": 3,
+                 "sysmon_setup": {"time_utc": "…", "config": "…"}},
+    "blind_spots": ["Program starts have only been recorded since …"],
+    "levels": {"check": "Check this", "look": "Worth a look", "routine": "Likely routine", "info": "For reference"}
+  },
   "process_trees": {"F0003": {"truncated": false, "nodes": [
     {"id": "p12", "parent": null, "image": "…\\explorer.exe", "cmdline": null, "pid": 4120, "user": null,
      "integrity": null, "t": null, "key": null, "source": "inferred", "focus": false},
@@ -515,7 +558,30 @@ without named data (classic `_1`, `_2` … keys). Values are capped at `export.d
 and tail. At most `export.details_max` events, taken in finding order.
 
 `rules` is the investigation reference for each rule id (`windanal/detect/rule_docs.yaml`); `needs` lists
-`capabilities.items` keys.
+`capabilities.items` keys. `plain` says the same in plain words for the summary page and the finding drawer:
+item titles for one finding (`{short}` = short entity) and for a group (`{n}` = count), why it can matter, why it
+is often harmless, and 1–3 things to check. `glossary` (`windanal/glossary.yaml`) explains the terms the
+dashboard cannot avoid.
+
+`activity.usual_hours` replaces schema 1's `active_hours` band. It is counted per day, never by event volume: an
+hour of a day is *used* when that day had at least `min_active_minutes` of active time in it (the daily
+segments), and `share_by_hour[h]` is the share of days with any use that used hour `h`. `usual` = the fewest
+hours holding `usual_coverage` of all used day-hours (ties included); `rare` = hours used on fewer than
+`rare_share` of the days that are not next to a usual hour; the rest are `occasional`. `enough_data` is false
+below `min_days` days with use (the dashboard then makes no judgement about the hour). Fixed mode marks its band
+usual and the rest rare.
+
+`summary` is the plain-language start page (`windanal/summary.py`), also written as `analysis/summary.html`.
+`items` are findings grouped by rule and level (`check` = high, `look` = medium, `routine` = low), ordered by
+level and score, at most 10 `check`/`look` and 6 `routine` items. Left out, and counted in `hidden`:
+`info` findings, `hourly_spike` and `powershell_autoflagged` (`for_reference`), and medium/low findings that
+occurred on at least 5 days starting in the baseline (`regular`: a habit of this PC, not news). `started_by` is
+the most common launcher of the processes behind an item, skipping shells (cmd, PowerShell, bash). `windanal`
+is null when the logs show no windanal activity. `blind_spots` holds at most 3 plain sentences from
+`capabilities` (and a late start of process-start logging).
+
+Schema 1 files (no `summary`, `activity.active_hours` instead of `usual_hours`) still load: the dashboard
+starts on the Key figures view and derives the hour classes from the band.
 
 `process_trees` (keyed by finding id) links process creations (Sysmon 1 by process GUID, Security 4688 by PID and
 time) around the processes a finding's evidence points at: up to 4 ancestor and 2 descendant levels, at most 40

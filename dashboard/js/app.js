@@ -2,7 +2,9 @@
 (function (global) {
   'use strict';
   var WA = global.WA;
-  var NAV_ORDER = ['overview', 'findings', 'timeline', 'pattern', 'programs', 'network', 'services', 'auth', 'health', 'coverage', 'explorer'];
+  // The simple start: summary and usual use. Everything else is "Details", for digging deeper.
+  var NAV_MAIN = ['summary', 'pattern'];
+  var NAV_DETAILS = ['findings', 'timeline', 'programs', 'network', 'services', 'auth', 'health', 'coverage', 'explorer', 'overview'];
   var loadError = null;
 
   // ---------------------------------------------------------------- theme
@@ -28,7 +30,7 @@
   });
 
   // ---------------------------------------------------------------- header
-  function metaItem(label, value) { return WA.h('div', null, label, WA.h('b', { text: value })); }
+  function metaItem(label, value, title) { return WA.h('div', { title: title || null }, label, WA.h('b', { text: value })); }
   function renderHeader() {
     var host = document.getElementById('host-slot'), meta = document.getElementById('meta-slot');
     WA.clear(host); WA.clear(meta);
@@ -37,25 +39,28 @@
     host.appendChild(WA.h('span', { class: 'host-name', text: d.host.name }));
     host.appendChild(WA.h('span', { class: 'host-sub', text: [d.host.os_caption, d.host.domain].filter(Boolean).join(' · ') }));
     var w = WA.windowMs();
-    meta.appendChild(metaItem('Window', WA.time.fmt(w.start) + ' → ' + WA.time.fmt(w.end) + ' (' + d.window.days + ' days)'));
-    meta.appendChild(metaItem('Time zone (all times shown in host local time)', WA.time.zoneLabel(w.end)));
-    meta.appendChild(metaItem('Detection window starts', WA.time.fmt(w.baselineEnd)));
-    meta.appendChild(metaItem('Generated', WA.time.fmtIso(d.generated_utc) + ' by ' + d.generator.name + ' ' + d.generator.version));
+    meta.appendChild(metaItem('Period', WA.time.fmt(w.start, 'date') + ' – ' + WA.time.fmt(w.end, 'date') + ' (' + d.window.days + ' days)',
+      'Recent days compared with the earlier ones start ' + WA.time.fmt(w.baselineEnd) + '. Generated ' + WA.time.fmtIso(d.generated_utc) +
+      ' by ' + d.generator.name + ' ' + d.generator.version + '.'));
+    meta.appendChild(metaItem('Times shown in', WA.time.zoneLabel(w.end)));
   }
 
   // ---------------------------------------------------------------- nav
+  function navLink(v, cur, cls) {
+    return WA.h('a', { href: '#' + v.id, class: cls || null, 'aria-current': v.id === cur ? 'page' : null, dataset: { view: v.id } },
+      v.navTitle || v.title, v.placeholder ? WA.h('span', { class: 'soon', text: 'soon' }) : null);
+  }
   function renderNav() {
     var nav = document.getElementById('app-nav');
     WA.clear(nav);
-    var ordered = WA.views.slice().sort(function (a, b) {
-      var ia = NAV_ORDER.indexOf(a.id), ib = NAV_ORDER.indexOf(b.id);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-    });
-    var cur = WA.currentId();
-    ordered.forEach(function (v) {
-      nav.appendChild(WA.h('a', { href: '#' + v.id, 'aria-current': v.id === cur ? 'page' : null, dataset: { view: v.id } },
-        v.navTitle || v.title, v.placeholder ? WA.h('span', { class: 'soon', text: 'soon' }) : null));
-    });
+    var cur = WA.currentId(), seen = {};
+    var main = NAV_MAIN.map(WA.getView).filter(function (v) { return v && (v.id !== 'summary' || !WA.data || WA.data.summary); });
+    var details = NAV_DETAILS.map(WA.getView).filter(Boolean);
+    main.concat(details).forEach(function (v) { seen[v.id] = 1; });
+    details = details.concat(WA.views.filter(function (v) { return !seen[v.id]; }));
+    main.forEach(function (v) { nav.appendChild(navLink(v, cur)); });
+    nav.appendChild(WA.h('div', { class: 'nav-sep', text: 'Details' }));
+    details.forEach(function (v) { nav.appendChild(navLink(v, cur, 'nav-detail')); });
   }
   function markNav() {
     var cur = WA.currentId();
@@ -91,6 +96,7 @@
 
   function onData() {
     renderHeader();
+    renderNav();
     document.title = (WA.data ? WA.data.host.name + ' – ' : '') + 'windanal';
     WA.mountView(WA.currentId());
   }

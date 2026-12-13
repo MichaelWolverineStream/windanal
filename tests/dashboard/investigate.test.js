@@ -212,14 +212,20 @@ test('parseHash: view/param', () => {
 
 test('presenceAt, occurrenceSeries, eventsAround', () => {
   WA.time.setOffsets([{ from_utc: '2026-01-01T00:00:00Z', offset_minutes: 60 }], 'Test');
-  const activity = { active_hours: { start: 8, end: 18 }, daily: [{ date: '2026-12-12', segments: [
-    { start_utc: '2026-12-12T07:00:00Z', end_utc: '2026-12-12T09:00:00Z', state: 'active' },
-    { start_utc: '2026-12-12T09:00:00Z', end_utc: '2026-12-12T10:00:00Z', state: 'locked' }] }] };
+  const usual = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+  const activity = { usual_hours: { source: 'learned', enough_data: true, usual, occasional: [7, 18], rare: [0, 1, 2, 3, 4, 5, 6, 19, 20, 21, 22, 23] },
+    daily: [{ date: '2026-12-12', segments: [
+      { start_utc: '2026-12-12T07:00:00Z', end_utc: '2026-12-12T09:00:00Z', state: 'active' },
+      { start_utc: '2026-12-12T09:00:00Z', end_utc: '2026-12-12T10:00:00Z', state: 'locked' }] }] };
   const p = I.presenceAt(Date.parse('2026-12-12T09:30:00Z'), activity);
-  assert.strictEqual(p.state, 'locked'); assert.strictEqual(p.localHour, 10); assert.strictEqual(p.outsideActiveHours, false);
+  assert.strictEqual(p.state, 'locked'); assert.strictEqual(p.localHour, 10); assert.strictEqual(p.hourClass, 'usual'); assert.strictEqual(p.unusualHour, false);
   const q = I.presenceAt(Date.parse('2026-12-12T01:30:00Z'), activity);
-  assert.strictEqual(q.state, null); assert.strictEqual(q.outsideActiveHours, true);
-  assert.strictEqual(I.presenceAt(Date.parse('2026-12-12T23:30:00Z'), { active_hours: { start: 20, end: 2 } }).outsideActiveHours, false, 'wrapping band');
+  assert.strictEqual(q.state, null); assert.strictEqual(q.unusualHour, true);
+  assert.strictEqual(I.presenceAt(Date.parse('2026-12-12T17:30:00Z'), activity).hourClass, 'occasional');
+  const thin = { usual_hours: Object.assign({}, activity.usual_hours, { enough_data: false }) };
+  assert.strictEqual(I.presenceAt(Date.parse('2026-12-12T01:30:00Z'), thin).unusualHour, null, 'too little history: no judgement');
+  assert.strictEqual(I.presenceAt(Date.parse('2026-12-12T23:30:00Z'), { active_hours: { start: 20, end: 2 } }).unusualHour, false, 'older file: wrapping band');
+  assert.strictEqual(WA.fmt.hourRangeText([23, 0, 1, 2, 8, 9]), '08:00–10:00 and 23:00–03:00');
   const s = I.occurrenceSeries({ occurrences: { '2026-12-11': 3, '2026-12-12': 1 } }, [], Date.parse('2026-12-10T00:00:00Z'), Date.parse('2026-12-12T12:00:00Z'));
   assert.strictEqual(s.source, 'all');
   same(s.days.map((d) => d.date + ':' + d.n), ['2026-12-10:0', '2026-12-11:3', '2026-12-12:1']);

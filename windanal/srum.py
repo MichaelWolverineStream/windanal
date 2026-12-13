@@ -172,13 +172,20 @@ def normalise_app(name: str, sys_volume: str | None) -> str:
     return n
 
 
+UNATTRIBUTED_PREFIX = "unattributed traffic (srum id "
+
+
 def _resolve_app(idmap: dict[int, tuple[int | None, str | None]], v: Any, sys_volume: str | None = None) -> str | None:
+    """Program name for a SRUM AppId. An id present without a name (typically id 1, which can carry a large
+    share of all bytes) is traffic Windows did not attribute to a program: shown as such, not as a program."""
     if v is None:
         return None
-    _, s = idmap.get(int(v), (None, None))
+    if int(v) not in idmap:
+        return f"unknown app (srum id {int(v)})"
+    _, s = idmap[int(v)]
     if s:
         return normalise_app(s, sys_volume)
-    return f"appid:{int(v)}"  # id unknown, or present without a name (often id 1, which carries a large share of bytes)
+    return f"{UNATTRIBUTED_PREFIX}{int(v)})"
 
 
 def _resolve_user(idmap: dict[int, tuple[int | None, str | None]], v: Any) -> str | None:
@@ -223,12 +230,43 @@ def _read_table(db: Any, name: str, colmap: dict[str, str], cols: list[str], idm
     return df
 
 
+def drop_aggregate_apps(net: pd.DataFrame) -> pd.DataFrame:
+    """Drop unnamed apps that carry the total of all apps.
+
+    On Windows 11, SRUM id 1 (no name) carries, per hour, the total of all traffic: the named apps add up to
+    85-100 % of it (typically ~98 %; the rest has no program row) and never exceed it. Kept, it would double
+    every figure and look like a second, unexplained upload. An unnamed app is dropped when, in at least 90 %
+    of its hours, the named apps' bytes are between 85 % and 101 % of its own."""
+    if net.empty or "app" not in net.columns:
+        return net
+    unnamed = net["app"].astype(str).str.startswith(UNATTRIBUTED_PREFIX)
+    if not unnamed.any():
+        return net
+    hour = net["ts_utc"].dt.floor("h")
+    traffic = net["bytes_sent"].fillna(0) + net["bytes_recv"].fillna(0)
+    named = traffic[~unnamed].groupby(hour[~unnamed]).sum()
+    drop = []
+    for app in net.loc[unnamed, "app"].unique():
+        mine = net["app"] == app
+        per = traffic[mine].groupby(hour[mine]).sum()
+        per = per[per > 0]
+        if per.empty:
+            continue
+        share = named.reindex(per.index).fillna(0) / per
+        if ((share >= 0.85) & (share <= 1.01)).mean() >= 0.9:
+            drop.append(app)
+    if drop:
+        log.info("SRUM: dropped %s (per-hour totals of all apps, not separate traffic)", ", ".join(drop))
+        net = net[~net["app"].isin(drop)].reset_index(drop=True)
+    return net
+
+
 def parse_srum_db(db: Any) -> SrumData | None:
     """Build SrumData from an object exposing ``table(name)`` -> ``.records()`` of ``.get(column)``."""
     try:
         idmap = _read_idmap(db)
         vol = system_volume(idmap)
-        net = _read_table(db, T_NETWORK, NETWORK_MAP, NETWORK_COLS, idmap, sys_volume=vol)
+        net = drop_aggregate_apps(_read_table(db, T_NETWORK, NETWORK_MAP, NETWORK_COLS, idmap, sys_volume=vol))
         app = _read_table(db, T_APP, APP_MAP, APP_COLS, idmap, sys_volume=vol)
         con = _read_table(db, T_CONNECT, CONNECT_MAP, CONNECT_COLS, idmap, with_ids=False)
         tl = _read_table(db, T_TIMELINE, TIMELINE_MAP, TIMELINE_COLS, idmap, sys_volume=vol)

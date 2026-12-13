@@ -18,6 +18,7 @@ from windanal.features import build_features
 from windanal.features.capabilities import baseline_item
 from windanal.ingest import load_collection
 from windanal.normalize import derive_tz_offsets, normalize_events
+from windanal.self_activity import mark_self_activity
 from windanal.srum import parse_srum
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,10 @@ def run_analysis(collection: Path | str, out_dir: Path | str | None = None, sett
     base = baseline_item(ctx)
     if base["status"] != "ok":
         log.warning("baseline too short: %s. %s", base["detail"], base["impact"])
+
+    t0 = time.perf_counter()
+    mark_self_activity(ctx, collection)
+    stage("self", t0)
 
     t0 = time.perf_counter()
     for name, secs in build_features(ctx).items():
