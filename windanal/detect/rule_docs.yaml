@@ -1,0 +1,426 @@
+# Investigation reference for every detection rule (exported as dashboard_data.rules).
+# Keep in sync with the rule table in docs/detections.md (tests/test_rule_docs.py checks the ids).
+#   title           short name shown in the dashboard
+#   summary         what the rule looks for and why it matters
+#   false_positives common benign causes
+#   next_steps      what to check next, in order
+#   needs           capabilities.items keys the rule depends on (the dashboard shows their status)
+version: 1
+rules:
+  log_cleared:
+    title: Event log cleared
+    summary: A Windows event log was cleared (Security 1102 / System 104). Clearing logs removes the history an investigation relies on.
+    false_positives:
+      - An administrator clearing a full log during maintenance or imaging.
+      - Lab and test machines that are reset regularly.
+    next_steps:
+      - Identify who cleared the log (the user in the evidence) and whether that account normally administers this machine.
+      - Look at what happened just before the clear in other logs (Context tab); attackers clear logs after acting.
+      - Check whether other logs were cleared at the same time.
+    needs: [security_log]
+  audit_policy_change:
+    title: Audit policy changed
+    summary: The audit policy was changed (4719). Turning auditing off can blind later detection.
+    false_positives:
+      - Group Policy refresh applying a domain audit baseline.
+      - Security tooling installers that configure auditing.
+    next_steps:
+      - Check which subcategories changed and whether auditing was reduced or increased.
+      - Correlate with Group Policy processing or software installs at the same time.
+    needs: [security_log]
+  eventlog_stopped:
+    title: Event logging stopped
+    summary: The event log service or Sysmon stopped without a shutdown, boot or sleep nearby.
+    false_positives:
+      - Sysmon being upgraded or reconfigured.
+      - Crashes of the logging service.
+    next_steps:
+      - Check for a Sysmon install/upgrade (software category) around the same time.
+      - Look for a gap in other logs right after the stop (Coverage view).
+    needs: [security_log, sysmon]
+  time_change:
+    title: System clock changed
+    summary: The clock jumped by more than 10 minutes, set by something other than the time service. Timestamp manipulation can hide activity.
+    false_positives:
+      - Manual correction of a wrong clock, or a dead CMOS battery after power loss.
+      - Virtual machines resuming from a saved state.
+    next_steps:
+      - Check which program changed the time and under which user.
+      - Treat event times around the change with care; compare with record IDs to order events.
+    needs: [security_log]
+  new_service:
+    title: Service installed
+    summary: A new Windows service was installed (7045/4697). Services run at boot with high privileges, a common persistence method.
+    false_positives:
+      - Driver and software installs or updates (signed binaries under Program Files).
+      - Per-user updaters (browsers, chat apps) that install update services.
+    next_steps:
+      - Check the image path and signer; unsigned or user-writable paths deserve a closer look.
+      - Look at what was installed just before (Context tab) and which process installed the service.
+      - Check whether the service is still present and running (Services view).
+    needs: [security_log]
+  new_scheduled_task:
+    title: Scheduled task created
+    summary: A scheduled task was registered (4698 / TaskScheduler 106). Tasks are a common persistence and execution method.
+    false_positives:
+      - Windows and application updaters creating tasks under \Microsoft\ or their vendor folder.
+      - Windows notification tasks (\SoftLanding\) that create and delete tasks routinely.
+    next_steps:
+      - Read the task action in the evidence (TaskContent) and check the program it runs.
+      - Check who registered the task and whether it was deleted again shortly after.
+      - Check whether the task still exists (Services & persistence view).
+    needs: [security_log, task_scheduler_log]
+  wmi_persistence:
+    title: WMI event subscription
+    summary: A permanent WMI event subscription (filter + consumer) was registered or exists. Consumers that run commands or scripts survive reboots and are hard to spot.
+    false_positives:
+      - Management agents (SCCM, monitoring tools) using WMI consumers.
+    next_steps:
+      - Read the consumer's command or script text in the evidence.
+      - Check the filter query to see what triggers it.
+      - Remove unknown consumers only after preserving the evidence.
+    needs: [sysmon]
+  unsigned_driver:
+    title: Unsigned driver loaded
+    summary: Sysmon saw a kernel driver load without a valid signature. 64-bit Windows normally refuses these unless test signing or a vulnerable-driver loader is involved.
+    false_positives:
+      - Developer machines with test signing enabled.
+      - Old hardware drivers with expired or revoked certificates.
+    next_steps:
+      - Check the driver path, hash and whether the file still exists.
+      - Look for the process that installed or loaded it (Context tab).
+    needs: [sysmon]
+  remote_thread:
+    title: Remote thread created
+    summary: One process created a thread in another (Sysmon 8), a code-injection technique.
+    false_positives:
+      - Game overlays, accessibility tools, debuggers and security products.
+    next_steps:
+      - Check the source program's signer and path; allowlist known pairs.
+      - Look at what the target process did afterwards (Process tree / Context).
+    needs: [sysmon]
+  tool_named_pipe:
+    title: Attack-tool named pipe
+    summary: A named pipe matches the default name of a remote-execution, credential-dumping or C2 tool.
+    false_positives:
+      - \svcctl is used by any remote service management.
+      - Legitimate admin tools (PsExec-like) used by IT staff.
+    next_steps:
+      - Check which process created or connected to the pipe.
+      - Look for related logons from remote sources at the same time (Auth view).
+    needs: [sysmon]
+  sysmon_config_change:
+    title: Sysmon configuration changed
+    summary: Sysmon loaded a new configuration, which can reduce what is logged.
+    false_positives:
+      - An administrator installing or updating Sysmon.
+    next_steps:
+      - Confirm the change was planned and compare the configuration file name with the expected one.
+    needs: [sysmon]
+  suspicious_autorun:
+    title: Suspicious autorun entry
+    summary: A Run key or Startup folder entry (state at collection time) is unsigned, in a user-writable folder, or starts a script host.
+    false_positives:
+      - Per-user apps (OneDrive, Teams, Discord) that install into AppData and are signed.
+    next_steps:
+      - Check the target file's signer and whether the file exists.
+      - Search the Event explorer for the program name to see when it ran.
+    needs: []
+  suspicious_service:
+    title: Auto-start service with risky image
+    summary: An auto-start service (state at collection time) runs an unsigned or user-writable binary, or a script host.
+    false_positives:
+      - Vendor updaters installed per user.
+    next_steps:
+      - Check the image's signer and path, and when the service was installed (Services view).
+    needs: []
+  av_detection:
+    title: Defender detection
+    summary: Microsoft Defender detected a threat (1116) and possibly acted on it (1117).
+    false_positives:
+      - Hacking tools, test files (EICAR) or developer tooling flagged by heuristics.
+    next_steps:
+      - Check the detected path or command line and whether the action succeeded.
+      - Look at what ran just before the detection (Context / Process tree) to find the source.
+      - Check whether the same threat was detected again later.
+    needs: []
+  av_disabled:
+    title: Defender protection disabled
+    summary: Defender real-time or antivirus protection was turned off (event or current state).
+    false_positives:
+      - Another antivirus product took over.
+      - Temporary troubleshooting by an administrator.
+    next_steps:
+      - Check who disabled it and whether it was turned back on.
+      - Review program executions while protection was off.
+    needs: []
+  av_config_change:
+    title: Defender configuration changed
+    summary: Defender settings changed in a way that weakens protection (exclusion added, feature disabled, or tamper protection blocked a change).
+    false_positives:
+      - Developers excluding build folders.
+      - Management tools applying policy.
+    next_steps:
+      - Read the changed setting in the evidence (old and new value).
+      - Check whether the exclusion covers a user-writable folder or whole drive.
+    needs: []
+  av_feature_failure:
+    title: Defender feature failure
+    summary: A Defender real-time protection feature hit an error, so protection is degraded.
+    false_positives:
+      - Defender updates and reboots in progress.
+    next_steps:
+      - Check whether the error repeats and whether protection is on now (Defender status).
+    needs: []
+  av_exclusions_present:
+    title: Defender exclusions configured
+    summary: Defender exclusions exist at collection time. Broad exclusions are a hiding place for malware.
+    false_positives:
+      - Developer and backup tool exclusions.
+    next_steps:
+      - Review each excluded path, process and extension; remove ones nobody can explain.
+    needs: []
+  firewall_disabled:
+    title: Firewall disabled
+    summary: A Windows Firewall profile was turned off (event or current state).
+    false_positives:
+      - Another firewall product took over.
+      - Troubleshooting on a trusted network.
+    next_steps:
+      - Check who changed it and on which profile; look at inbound connections afterwards.
+    needs: []
+  firewall_inbound_allow:
+    title: Inbound firewall rule added
+    summary: An inbound allow rule was added for a user-writable program, by a command-line tool, or opening a port.
+    false_positives:
+      - Games, chat and development servers asking for inbound access.
+    next_steps:
+      - Check the program and port the rule opens, and whether it is still present.
+      - Look for inbound connections to that port (Network view).
+    needs: [firewall_logging]
+  suspicious_listener:
+    title: Suspicious network listener
+    summary: A process from an unsigned or user-writable binary listens on a non-loopback address (state at collection time).
+    false_positives:
+      - Development servers, games and peer-to-peer apps.
+    next_steps:
+      - Check the binary's signer and path, and whether the firewall allows the port.
+    needs: []
+  brute_force:
+    title: Password guessing
+    summary: Many failed logons in a short time from one source. A success afterwards from the same source is more serious.
+    false_positives:
+      - A saved wrong password in an app or mapped drive retrying.
+      - Users mistyping repeatedly.
+    next_steps:
+      - Check the source address and the failure reason (bad password vs unknown user).
+      - Look for a successful logon from the same source afterwards (Auth view).
+    needs: [security_log]
+  account_lockout:
+    title: Account locked out
+    summary: An account was locked out after repeated failures (4740).
+    false_positives:
+      - Stale credentials on another device.
+    next_steps:
+      - Find the caller computer in the evidence and check failed logons from it.
+    needs: [security_log]
+  account_created:
+    title: Local account created
+    summary: A local account was created (4720). Attackers create accounts for persistence.
+    false_positives:
+      - Software that creates service accounts; setting up a new user.
+    next_steps:
+      - Check who created it and whether it was added to a privileged group.
+    needs: [security_log]
+  privileged_group_add:
+    title: Member added to privileged group
+    summary: A member was added to Administrators, Remote Desktop Users, Remote Management Users or Backup Operators.
+    false_positives:
+      - Planned administration; installers adding service accounts.
+    next_steps:
+      - Check who added whom, and what the new member did afterwards.
+    needs: [security_log]
+  account_enabled:
+    title: Account enabled
+    summary: A disabled account was enabled (4722). Enabling the built-in Administrator or Guest is rare.
+    false_positives:
+      - Re-enabling a returning user's account.
+    next_steps:
+      - Check who enabled it and whether it logged on afterwards.
+    needs: [security_log]
+  new_remote_source:
+    title: New remote logon source
+    summary: Logon or session events came from a network address first seen in the detection window.
+    false_positives:
+      - New home or office networks, VPN address changes.
+    next_steps:
+      - Check whether the address is internal or public and which account it used.
+      - Look at what the session did (Context tab).
+    needs: [security_log, baseline]
+  off_hours_activity:
+    title: Activity outside normal hours
+    summary: Human activity (logon, unlock, user process, PowerShell) at hours that are rarely active on this machine.
+    false_positives:
+      - Late work, travel or a different time zone.
+      - Scheduled tasks running under the user's account.
+    next_steps:
+      - Check whether the user was really present (presence strip, unlock events).
+      - Look at what ran during that time (Context tab).
+    needs: [security_log, baseline]
+  suspicious_powershell:
+    title: Suspicious PowerShell
+    summary: Command lines or script blocks contain indicators such as encoded commands, download cradles, Invoke-Expression, hidden windows or AMSI tampering.
+    false_positives:
+      - Installers, management agents and developer tooling use encoded commands and web requests.
+      - Text that only mentions the indicators (search commands, documentation).
+    next_steps:
+      - Decode encoded commands (the Summary tab does this) and read the script.
+      - Check the parent process (Process tree) to see what launched PowerShell.
+      - Look for network connections or file writes right after (Context tab).
+    needs: [cmdline_auditing, script_block_logging]
+  powershell_autoflagged:
+    title: Script blocks flagged by PowerShell
+    summary: PowerShell's own keyword scan logged script blocks as warnings (4104) that matched none of windanal's indicators.
+    false_positives:
+      - Common for admin scripts and modules.
+    next_steps:
+      - Skim the script text for unfamiliar scripts.
+    needs: [script_block_logging]
+  lolbin:
+    title: LOLBin abuse
+    summary: A built-in Windows tool ran with arguments typical of abuse (downloading, proxy execution, deleting backups, dumping credentials).
+    false_positives:
+      - IT scripts using certutil, reg, schtasks or sc for administration.
+    next_steps:
+      - Read the full command line and check what launched it (Process tree).
+      - Check for files or connections created right after (Context tab).
+    needs: [process_auditing, cmdline_auditing]
+  office_spawns_shell:
+    title: Office app spawned a shell
+    summary: An Office application launched a shell or LOLBin, typical of malicious documents and macros.
+    false_positives:
+      - Business add-ins and macros that legitimately run scripts.
+    next_steps:
+      - Identify the document that was open (Context tab) and read the child's command line.
+    needs: [process_auditing]
+  exec_from_user_writable:
+    title: New program run from a user-writable folder
+    summary: A program first seen in the detection window ran from Temp, Downloads, AppData or a similar folder.
+    false_positives:
+      - Installers and per-user apps that run from AppData.
+    next_steps:
+      - Check the signer and where the file came from (browser download, archive, email).
+      - Check its parent process and network activity.
+    needs: [process_auditing, baseline]
+  first_seen_program:
+    title: New program
+    summary: A program was first seen in the detection window and never in the baseline days.
+    false_positives:
+      - New software installs and updates.
+    next_steps:
+      - Check the signer and install location; look for a matching install event.
+    needs: [process_auditing, baseline]
+  first_seen_parent_child:
+    title: New parent→child chain
+    summary: A parent process launched a child it never launched in the baseline. Shells and LOLBins as children are more interesting.
+    false_positives:
+      - New software or updated tooling.
+    next_steps:
+      - Read the child's command line and check whether the parent should be launching it.
+    needs: [process_auditing, baseline]
+  new_destination:
+    title: New destination
+    summary: A transfer (BITS etc.) went to a host first seen in the detection window.
+    false_positives:
+      - New software update servers or CDNs.
+    next_steps:
+      - Check the URL and which job or program created the transfer.
+    needs: [baseline]
+  dga_like_domain:
+    title: Algorithmic-looking domain
+    summary: A DNS lookup for a long, high-entropy name with digits, which can indicate generated C2 domains.
+    false_positives:
+      - CDN, telemetry and cloud service names often look random.
+    next_steps:
+      - Check which process made the lookup and whether it repeats.
+    needs: [dns_log]
+  new_network:
+    title: New network
+    summary: The machine connected to a Wi-Fi, VPN or other network not seen before.
+    false_positives:
+      - Travel, new home or office networks.
+    next_steps:
+      - Confirm the network with the user, especially open or public networks.
+    needs: []
+  new_app_egress:
+    title: New app sending data
+    summary: An application first seen in SRUM history sent a significant amount of data.
+    false_positives:
+      - New backup, sync or streaming apps.
+    next_steps:
+      - Check the app's path and signer; check where it connected (Network view).
+    needs: [srum]
+  egress_spike:
+    title: Outbound data spike
+    summary: An app sent much more data in an hour than it ever did on other days.
+    false_positives:
+      - Backups, large uploads, cloud sync after a long pause.
+    next_steps:
+      - Check what the user was doing at that time and which destinations the app used.
+    needs: [srum]
+  hourly_spike:
+    title: Burst of events
+    summary: An hour had many more events in a channel/category than the same hour on other days.
+    false_positives:
+      - Installs, updates and reboots.
+    next_steps:
+      - Open the hour in the Timeline and see which events dominate.
+    needs: []
+  bugcheck:
+    title: Blue screen
+    summary: The system crashed (WER-SystemErrorReporting 1001).
+    false_positives:
+      - Faulty drivers or hardware.
+    next_steps:
+      - Check the bugcheck code and any driver installs before it.
+    needs: []
+  unexpected_shutdown:
+    title: Unexpected shutdown
+    summary: The system went down without a clean shutdown, possibly several times.
+    false_positives:
+      - Power loss, battery drain, hard resets.
+    next_steps:
+      - Check for bugchecks and hardware errors nearby (Errors & health view).
+    needs: []
+  new_error_source:
+    title: New error source
+    summary: A provider logged errors in the detection window but none in the baseline.
+    false_positives:
+      - Updates and new software.
+    next_steps:
+      - Read the error messages and check whether they persist.
+    needs: [baseline]
+  new_crashing_app:
+    title: App started crashing
+    summary: An app crashed or hung at least three times in the detection window and never in the baseline.
+    false_positives:
+      - Buggy updates.
+    next_steps:
+      - Check the faulting module; an unexpected module in a common app can indicate injection.
+    needs: [baseline]
+  new_device:
+    title: New device
+    summary: A device was connected for the first time. USB storage is reported on its own.
+    false_positives:
+      - New peripherals; driver updates re-enumerating hardware.
+    next_steps:
+      - For USB storage, check what was run or copied while it was attached (Context tab).
+    needs: [baseline]
+  driver_install:
+    title: Driver installed
+    summary: A driver was installed in the detection window.
+    false_positives:
+      - Windows Update and new hardware.
+    next_steps:
+      - Check the driver's provider and whether a device was connected at the same time.
+    needs: []

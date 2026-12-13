@@ -34,6 +34,19 @@ Code: `windanal/detect/` (`rules.py` deterministic rules, `rarity.py` first-seen
 
 Findings are ordered by severity, then score.
 
+Each finding exports `score_parts` (base, rarity, detection window, off hours, indicators, rule-specific `extra`,
+and `cap` for clamping), so the dashboard can show how its score was built. Rules that match text also export
+`indicators`: the indicator name and the exact text that matched (for example `http://` or `-enc …`), which the
+dashboard highlights in the entity, the evidence and the raw event data. `occurrences` counts the events behind a
+finding per day, including those beyond the 50 kept as evidence.
+
+## Investigation reference
+
+[`windanal/detect/rule_docs.yaml`](../windanal/detect/rule_docs.yaml) holds, for every rule below, a short summary,
+next steps, common benign causes and the capabilities it depends on. It is exported as `dashboard_data.rules` and
+shown in the finding drawer next to the collection's capability status. Add an entry when you add a rule;
+`tests/test_export.py` checks that its ids match the table below.
+
 ## Rules
 
 | Rule id | Severity | ATT&CK | Trigger (tags/entities from the catalog) |

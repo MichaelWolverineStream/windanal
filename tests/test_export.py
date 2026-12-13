@@ -215,3 +215,102 @@ def test_default_settings_match_config_yaml():
     loaded = load_settings(repo_settings)
     assert DEFAULT_SETTINGS["baseline"] == {"detection_days": 14, "min_coverage_days": 3.0}
     assert loaded["baseline"] == {"detection_days": 14, "min_coverage_days": 3}
+    assert loaded["export"] == DEFAULT_SETTINGS["export"]
+
+
+def test_findings_explain_score_and_matches(anomalous):
+    _, _, data = anomalous
+    details = data["event_details"]
+    for f in data["findings"]:
+        parts = f["score_parts"]
+        assert sum(parts.values()) == pytest.approx(f["score"], abs=0.06), f["id"]
+    by_rule = {f["rule"]: f for f in data["findings"] if f.get("indicators")}
+    for rule in ("suspicious_powershell", "lolbin", "new_scheduled_task", "new_service", "office_spawns_shell"):
+        f = by_rule[rule]
+        texts = [f["entity"] or ""] + [v or "" for e in f["evidence"] if e["type"] == "event" and e["key"] in details
+                                       for v in [*details[e["key"]]["data"].values(), *details[e["key"]]["fields"].values()]]
+        hits = [i for i in f["indicators"] if i["match"]]
+        assert hits, rule
+        for i in hits:  # every highlighted match can be found in the raw data the drawer shows
+            assert any(i["match"].lower() in t.lower() for t in texts), (rule, i)
+    multi = [f for f in data["findings"] if f.get("occurrences")]
+    assert multi and all(sum(f["occurrences"].values()) >= 2 for f in multi)
+
+
+def test_event_details_cover_evidence_and_are_capped(tmp_path):
+    src = tmp_path / "c"
+    make_fixture.make_collection(src, anomalies=True)
+    settings = tmp_path / "settings.yaml"
+    settings.write_text(FIXTURE_SETTINGS + "export: {detail_value_chars: 60}\n", encoding="utf-8")
+    out = run_analysis(src, tmp_path / "out", settings, None, None)
+    data = json.loads((out / "dashboard_data.json").read_text(encoding="utf-8"))
+    assert validate_path(out) == []
+    ev_keys = {e["key"] for f in data["findings"] for e in f["evidence"] if e["type"] == "event"}
+    assert set(data["event_details"]) == ev_keys
+    values = [v for d in data["event_details"].values() for v in [*d["data"].values(), *d["fields"].values(), d["message"]] if v]
+    assert values and all(len(v) <= 60 for v in values)
+    cut = [v for v in values if "chars cut]" in v]
+    assert cut, "long values keep head and tail around a marker"
+    named = [d for d in data["event_details"].values() if any(not k.startswith("_") for k in d["data"])]
+    assert named and all(d["message"] is None for d in named)
+
+
+def test_context_positions_window_caps_and_severity():
+    from types import SimpleNamespace
+
+    from windanal.context import Finding
+    from windanal.export import context_positions
+
+    t0 = pd.Timestamp("2026-12-01T00:00:00Z")
+    ev = pd.DataFrame({"ts_utc": [t0 + pd.Timedelta(minutes=i) for i in range(100)],
+                       "allowlisted": [i == 49 for i in range(100)]})
+    ctx = SimpleNamespace(settings={"export": {"context_minutes": 5, "context_per_finding": 4, "context_min_severity": "medium",
+                                               "context_cap": 100}})
+    hi = Finding(rule="r", title="t", severity="high", score=80, category="process", why="w",
+                 t_start=t0 + pd.Timedelta(minutes=50), t_end=t0 + pd.Timedelta(minutes=50))
+    lo = Finding(rule="r", title="t", severity="low", score=20, category="process", why="w",
+                 t_start=t0 + pd.Timedelta(minutes=10), t_end=t0 + pd.Timedelta(minutes=10))
+    pos = context_positions(ctx, ev, [hi, lo])
+    assert list(pos) == [47, 48, 50, 51]  # the 4 nearest non-allowlisted rows; the low finding gets none
+    ctx.settings["export"]["context_per_finding"] = 150
+    assert list(context_positions(ctx, ev, [hi])) == [i for i in range(45, 56) if i != 49]
+    ctx.settings["export"]["context_cap"] = 3
+    assert list(context_positions(ctx, ev, [hi])) == [48, 50, 51]  # nearest to the finding, not the earliest
+    early = Finding(rule="r", title="t", severity="medium", score=50, category="process", why="w",
+                    t_start=t0 + pd.Timedelta(minutes=10), t_end=t0 + pd.Timedelta(minutes=10))
+    ctx.settings["export"]["context_cap"] = 11
+    pos = list(context_positions(ctx, ev, [hi, early]))  # findings arrive ranked: hi first
+    assert [p for p in pos if p >= 45] == [i for i in range(45, 56) if i != 49], "the higher-ranked finding keeps all"
+    assert [p for p in pos if p < 45] == [10]
+    ctx.settings["export"]["context_minutes"] = 0
+    assert len(context_positions(ctx, ev, [hi])) == 0
+
+
+def test_context_events_exported_around_findings(anomalous, tmp_path):
+    _, _, data = anomalous
+    assert data["events"]["selection"] == "notable+context"
+    src = tmp_path / "c"
+    make_fixture.make_collection(src, anomalies=True)
+    settings = tmp_path / "settings.yaml"
+    settings.write_text(FIXTURE_SETTINGS + "export: {context_minutes: 0}\n", encoding="utf-8")
+    off_out = run_analysis(src, tmp_path / "o", settings, None, None)
+    off = json.loads((off_out / "dashboard_data.json").read_text(encoding="utf-8"))
+    assert off["events"]["selection"] == "notable"
+    assert off["events"]["included"] < data["events"]["included"]
+
+
+def test_rule_docs_match_documented_rules():
+    import re
+
+    from windanal.detect.rule_docs import load_rule_docs
+
+    root = Path(__file__).resolve().parent.parent
+    documented = set(re.findall(r"^\| `([a-z_]+)`", (root / "docs" / "detections.md").read_text(encoding="utf-8"), re.M))
+    schema_doc = (root / "docs" / "data-schema.md").read_text(encoding="utf-8")
+    caps_line = re.search(r"`capabilities\.items` keys:(.+?)\. `baseline`", schema_doc, re.S)
+    caps = set(re.findall(r"`([a-z_]+)`", caps_line.group(1)))
+    docs = load_rule_docs()
+    assert set(docs) == documented
+    for rule, d in docs.items():
+        assert d["title"] and d["summary"] and d["next_steps"], rule
+        assert set(d["needs"]) <= caps, (rule, set(d["needs"]) - caps)

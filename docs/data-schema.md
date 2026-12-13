@@ -335,6 +335,12 @@ detections:
 export:
   events_cap: 30000
   message_chars: 240
+  detail_value_chars: 2048  # event_details values; longer ones keep head + tail around "…[N chars cut]…"
+  details_max: 5000         # evidence events that get event_details, in finding order
+  context_minutes: 5        # also export events within ±N minutes of each finding's t_start/t_end (0 = off)
+  context_per_finding: 150  # per finding and time point, the nearest events
+  context_min_severity: medium  # findings below this severity get no context events
+  context_cap: 10000        # total context events
 ```
 
 ---
@@ -462,18 +468,59 @@ Further conventions:
                 "t_start": "…", "t_end": "…", "entity": "…", "why": "…", "count": 1,
                 "evidence": [{"type": "event", "key": "System#84007"},
                              {"type": "snapshot", "snapshot": "services", "key": "…"},
-                             {"type": "srum", "key": "…"}]}],
+                             {"type": "srum", "key": "…"}],
+                // optional (older files lack them):
+                "score_parts": {"base": 70.0, "rarity": 0.0, "detection_window": 10.0, "off_hours": 0.0,
+                                "indicators": 3.0, "extra": 0.0, "cap": 0.0},
+                "indicators": [{"name": "download cradle", "match": "Invoke-RestMethod"}],
+                "occurrences": {"2026-12-12": 14, "2026-12-13": 2}}],
   "events": {
-    "total": 0, "included": 0, "cap": 30000, "selection": "notable",
+    "total": 0, "included": 0, "cap": 30000, "selection": "notable|notable+context",
     "dicts": {"channel": [], "provider": [], "category": [], "subcategory": []},
     "columns": ["t", "channel", "provider", "event_id", "level", "category", "subcategory", "record_id",
                 "summary", "user", "image", "src", "dst", "detail", "findings"],
     "rows": {"t": [], "channel": [], "provider": [], "event_id": [], "level": [], "category": [],
              "subcategory": [], "record_id": [], "summary": [], "user": [], "image": [], "src": [],
              "dst": [], "detail": [], "findings": []}
-  }
+  },
+  // optional sections (older files lack them; the dashboard then hides the panels that need them)
+  "event_details": {"Security#2210176": {"fields": {"user": "…", "task_name": "…"}, "data": {"TaskContent": "…"},
+                                         "message": null, "tags": ["task_created"], "user_sid": "S-1-5-…", "pid": 1234}},
+  "rules": {"new_service": {"title": "…", "summary": "…", "false_positives": ["…"], "next_steps": ["…"],
+                            "needs": ["security_log"]}},
+  "process_trees": {"F0003": {"truncated": false, "nodes": [
+    {"id": "p12", "parent": null, "image": "…\\explorer.exe", "cmdline": null, "pid": 4120, "user": null,
+     "integrity": null, "t": null, "key": null, "source": "inferred", "focus": false},
+    {"id": "p40", "parent": "p12", "image": "…\\pwsh.exe", "cmdline": "…", "pid": 9001, "user": "HOST\\user",
+     "integrity": "High", "t": "…", "key": "Microsoft-Windows-Sysmon/Operational#302", "source": "sysmon", "focus": true}]}}
 }
 ```
+
+Optional finding fields:
+- `score_parts`: how `score` was built (see `docs/detections.md`); the values sum to `score`, `cap` absorbs
+  clamping to 0–100 and rounding.
+- `indicators`: what the rule matched. `match` is the matched text (≤ 200 chars) for highlighting, or null when
+  the indicator has no text (e.g. "unsigned binary").
+- `occurrences`: events behind the finding per host-local day, counting **all** of them, not only the evidence
+  (which is capped at 50). Absent for single-event findings.
+
+`events.selection` is `notable+context` when rows were added around findings (`export.context_*`, §3.2): for each
+finding at or above `context_min_severity`, up to `context_per_finding` non-allowlisted events nearest to its
+`t_start` and `t_end` within ±`context_minutes`, at most `context_cap` in total (filled in finding order). On a
+busy host the context is therefore a sample of the window, not every event in it.
+
+`event_details` holds the raw data of evidence events, keyed by event key (every key has an `events` row):
+`fields` are the non-null §2.3 entities, `data` the raw EventData, `message` the rendered text only for events
+without named data (classic `_1`, `_2` … keys). Values are capped at `export.detail_value_chars`, keeping head
+and tail. At most `export.details_max` events, taken in finding order.
+
+`rules` is the investigation reference for each rule id (`windanal/detect/rule_docs.yaml`); `needs` lists
+`capabilities.items` keys.
+
+`process_trees` (keyed by finding id) links process creations (Sysmon 1 by process GUID, Security 4688 by PID and
+time) around the processes a finding's evidence points at: up to 4 ancestor and 2 descendant levels, at most 40
+nodes. `source: inferred` marks a parent whose creation was not logged (built from the child's parent image).
+`key` is the creation event (null for inferred nodes); it is not necessarily in `events`.
 
 `events.rows` is columnar: every array has length `included`. `t` = epoch milliseconds UTC.
 `channel`/`provider`/`category`/`subcategory` are indexes into `events.dicts`. `findings` entries are

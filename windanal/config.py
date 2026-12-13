@@ -34,7 +34,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "brute_force": {"threshold": 10, "window_minutes": 10},
         "egress_spike": {"z": 4.0, "min_bytes": 50_000_000, "peak_ratio": 1.5, "min_days": 5, "max_findings": 10},
     },
-    "export": {"events_cap": 30000, "message_chars": 240},
+    "export": {"events_cap": 30000, "message_chars": 240, "detail_value_chars": 2048, "details_max": 5000,
+               "context_minutes": 5, "context_per_finding": 150, "context_min_severity": "medium", "context_cap": 10000},
 }
 
 

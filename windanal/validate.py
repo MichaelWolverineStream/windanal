@@ -143,6 +143,16 @@ def referential_errors(data: dict[str, Any]) -> list[str]:
             if fid not in fids:
                 errs.append(f"events.rows.findings references unknown finding {fid}")
                 break
+    missing = [k for k in (data.get("event_details") or {}) if k not in keys]
+    if missing:
+        errs.append(f"event_details: {len(missing)} key(s) without an events row (e.g. {missing[0]})")
+    for fid, tree in (data.get("process_trees") or {}).items():
+        if fid not in fids:
+            errs.append(f"process_trees references unknown finding {fid}")
+            continue
+        ids = {n.get("id") for n in tree.get("nodes", [])}
+        if any(n.get("parent") is not None and n.get("parent") not in ids for n in tree.get("nodes", [])):
+            errs.append(f"process_trees.{fid}: a node's parent is not in the tree")
     return errs
 
 

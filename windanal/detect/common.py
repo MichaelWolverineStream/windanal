@@ -134,15 +134,42 @@ def with_tag(df: pd.DataFrame, *tags: str) -> pd.DataFrame:
     return df[mask.astype(bool)]
 
 
+class EvidenceList(list):
+    """List of Evidence that also carries ``daily``: host-local date -> number of rows the evidence was drawn
+    from (all of them, not only the first ``MAX_EVIDENCE``). ``Finding`` picks it up as ``occurrences``."""
+
+    daily: dict[str, int] | None = None
+
+
+def daily_counts(rows: pd.DataFrame) -> dict[str, int] | None:
+    """Host-local date -> row count; None for fewer than two rows or without a ``local_date`` column."""
+    if len(rows) < 2 or "local_date" not in rows.columns:
+        return None
+    vc = rows["local_date"].dropna().astype(str).value_counts()
+    return {str(k): int(v) for k, v in sorted(vc.items())} or None
+
+
 def evidence_from(rows: pd.DataFrame, limit: int = MAX_EVIDENCE) -> list[Evidence]:
-    out: list[Evidence] = []
+    out = EvidenceList()
     if rows.empty:
         return out
     for ch, rid in zip(rows["channel"].head(limit), rows["record_id"].head(limit), strict=False):
         if ch is None or pd.isna(rid):
             continue
         out.append(Evidence("event", event_key(ch, int(rid))))
+    out.daily = daily_counts(rows)
     return out
+
+
+MATCH_CHARS = 200
+
+
+def indicator(name: str, rx: re.Pattern[str] | None, text: str | None) -> dict[str, str | None]:
+    """``{"name", "match"}`` for a finding's ``indicators``: the first text ``rx`` matched (stripped, capped),
+    so the dashboard can highlight it. ``match`` is None when there is no regex or no hit."""
+    m = rx.search(str(text)) if rx is not None and text else None
+    hit = m.group(0).strip() if m else None
+    return {"name": name, "match": hit[:MATCH_CHARS] if hit else None}
 
 
 def span(rows: pd.DataFrame) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:

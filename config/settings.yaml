@@ -20,3 +20,9 @@ detections:
 export:
   events_cap: 30000
   message_chars: 240
+  detail_value_chars: 2048   # raw fields of evidence events (finding drawer); longer values keep head + tail
+  details_max: 5000          # evidence events that get raw fields, in finding order
+  context_minutes: 5         # also export events within +-N minutes of each finding (0 = off)
+  context_per_finding: 150   # nearest events per finding start/end
+  context_min_severity: medium   # only findings at or above this severity get context
+  context_cap: 10000         # total context events

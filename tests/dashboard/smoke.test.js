@@ -139,6 +139,24 @@ test('filterFindings: severity, category, time overlap', () => {
   assert.ok(night.length < fs_.length);
 });
 
+test('new optional sections are present in the sample, and data without them still loads', () => {
+  assert.ok(data.rules && data.rules.brute_force && data.rules.brute_force.next_steps.length);
+  assert.ok(Object.keys(data.event_details).length >= 30);
+  assert.ok(Object.keys(data.process_trees).length >= 1);
+  assert.ok(data.findings.every((f) => f.score_parts));
+  ['attack.js', 'investigate.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(root, 'dashboard', 'js', f), 'utf8'), ctx, { filename: f }));
+  const legacy = JSON.parse(jsonText);
+  delete legacy.event_details; delete legacy.rules; delete legacy.process_trees;
+  legacy.findings.forEach((f) => { delete f.score_parts; delete f.indicators; delete f.occurrences; });
+  assert.strictEqual(WA.load(legacy).ok, true);
+  const f = legacy.findings.find((x) => x.evidence.filter((e) => e.type === 'event').length > 1);
+  const times = f.evidence.filter((e) => e.type === 'event').map((e) => WA.events.value('t', WA.events.indexOfKey(e.key)));
+  const w = WA.windowMs(), s = WA.inv.occurrenceSeries(f, times, w.start, w.end - 1);
+  assert.strictEqual(s.source, 'evidence');
+  assert.strictEqual(s.days.reduce((a, d) => a + d.n, 0), times.length);
+  assert.strictEqual(WA.load(data).ok, true);
+});
+
 test('state bus: setState emits once per real change; on() unsubscribes', () => {
   let n = 0, last = null;
   const off = WA.on('state', (st, patch) => { n++; last = patch; });

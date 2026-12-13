@@ -12,10 +12,12 @@ import pandas as pd
 from windanal.context import AnalysisContext, Finding
 from windanal.detect.common import (
     SHELLS,
+    USER_WRITABLE_RE,
     active,
     covered,
     covers_baseline,
     evidence_from,
+    indicator,
     is_hostname,
     is_public_ip,
     is_remote_address,
@@ -93,12 +95,15 @@ def first_seen_programs(ctx: AnalysisContext) -> list[Finding]:
             sev, rule, title, attack = "low", "first_seen_program", "New program", []
         rar = rarity(int(r["n"]), total)
         sig_txt = "signed by " + signer if signed and signer else ("unsigned" if signed is False else "signature unknown")
+        marks = [indicator("user-writable folder", USER_WRITABLE_RE, str(r["image"]))] if writable else []
+        if signed is False:
+            marks.append(indicator("unsigned binary", None, None))
         findings.append(Finding(
             rule=rule, title=title, severity=sev, category="process", entity=str(r["image"]), attack=attack,
             score=score(sev, rarity=rar, in_detection=True, indicators=1 + int(writable) + int(signed is False)),
             why=(f"First seen {r['first']:%Y-%m-%d %H:%M} UTC (detection window), never in the baseline days; "
                  f"{int(r['n'])} sighting(s); {sig_txt}" + ("; path is user-writable." if writable else ".")),
-            t_start=r["first"], t_end=r["last"], count=int(r["n"]), evidence=evidence_from(ev_rows),
+            t_start=r["first"], t_end=r["last"], count=int(r["n"]), evidence=evidence_from(ev_rows), indicators=marks,
         ))
     if quiet:
         findings.append(Finding(

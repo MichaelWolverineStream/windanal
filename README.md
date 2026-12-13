@@ -29,7 +29,9 @@ the folder to normal inherited permissions so the unelevated analyzer can read i
 finds a junction or link inside, it leaves the permissions alone and logs a warning.
 
 The dashboard treats every string from the logs as text, never as HTML, and the "Open data file" picker only
-parses JSON. Only open data files you trust: a file placed in `dashboard\data\` is loaded as a script.
+parses JSON. Only open data files you trust: a file placed in `dashboard\data\` is loaded as a script. Triage
+statuses and notes you enter stay in the browser's local storage; an exported triage file contains your notes and
+the rule/entity of each finding, so treat it like the collected data.
 
 ## Requirements
 
@@ -115,8 +117,20 @@ read the Sysmon log.
 
 ## Reading the results
 
-- **Overview**: key figures, the coverage banner and findings ranked by score (0–100). Click a finding to see its
-  evidence events.
+- **Overview**: key figures, the coverage banner and the top findings by score (0–100).
+- **Findings**: the triage queue. Search, filter by rule, status or ATT&CK tactic, group near-identical findings
+  (GUIDs, SIDs and numbers vary) and set a status for a whole group. A swimlane chart shows findings over time per
+  rule. Keys: `j`/`k` move, `Enter` opens, `1`–`5` set the status. **Export triage** / **Import triage…** move
+  statuses and notes between browsers as a JSON file.
+- **Finding details** (click any finding; the URL `#findings/F0003` links straight to it):
+  - *Summary*: what fired, with the matched text highlighted and *where it matched* in the raw event data; decoded
+    `-EncodedCommand` / `FromBase64String` payloads; how the score was built; whether the user was active, locked or
+    away at that moment; events per day against the baseline; the rule's next steps and common benign causes; ATT&CK
+    names and tactics; a ready-to-paste allowlist snippet; and **Copy as Markdown** for reports.
+  - *Evidence*: every evidence event with its raw EventData. *Context*: the exported events around the finding
+    (±1–60 min, same user / same program). *Process tree*: parents and children of the processes involved (Sysmon 1
+    and Security 4688). *Related*: findings that share evidence, entity, pattern, user or time, and matching
+    programs, services, tasks, autoruns and listeners.
 - **Timeline**: hourly volume by category, with markers for boots, sleep, network changes and findings. Drag the
   slider to set the time range for the other views.
 - **Pattern of life**: weekly rhythm, daily sessions, top applications and networks. A session counts as *active*
@@ -124,7 +138,11 @@ read the Sysmon log.
   time. Time without evidence shows as *unknown*.
 - **Programs, Network, Services & persistence, Auth & sessions, Errors & health**: one view per area.
 - **Coverage**: how far back each log reaches. Many logs keep only days of history.
-- **Event explorer**: filter, search and export (CSV) the notable events.
+- **Event explorer**: filter, search and export (CSV) the notable events, plus every event near medium and high
+  findings.
+
+Triage statuses and notes are stored in the browser (localStorage, per host) and never leave the machine unless you
+export them. They are keyed by rule and entity, so they survive re-running `analyze`.
 
 Detection is rule-based and explainable: each finding says what was observed and what it was compared with. The
 last 14 days are the *detection window*, and the earlier days are the *baseline*. "First seen" only applies to logs
@@ -145,14 +163,15 @@ that actually reach back into the baseline (at least 3 baseline days by default)
     programs: ['(?i)^c:\\program files\\mytool\\']
   ```
 - [config/settings.yaml](config/settings.yaml) controls the detection-window length, spike thresholds, active hours
-  (learned or fixed) and export size.
+  (learned or fixed) and export size, including how much raw evidence and surrounding context the dashboard gets
+  (`export.detail_value_chars`, `export.context_*`).
 - After editing either file, re-run `analyze`. You don't need to collect again.
 
 ## Repository layout
 
 ```
 collector/    Invoke-WindanalCollect.ps1, Enable-WindanalTelemetry.ps1, lib/
-windanal/     analyzer: ingest, normalize, srum, features/, detect/, export, validate; catalog/events.yaml
+windanal/     analyzer: ingest, normalize, srum, features/, detect/ (rules + rule_docs.yaml), export, validate; catalog/events.yaml
 config/       allowlist.yaml.example (copy to allowlist.yaml, gitignored), settings.yaml
 schema/       collection.schema.json, dashboard_data.schema.json
 dashboard/    index.html, css/, js/ (views/), vendor/echarts.min.js, data/ (generated, gitignored)
@@ -165,7 +184,7 @@ docs/         data-schema.md (data contract), detections.md, telemetry.md
 ```powershell
 .venv\Scripts\python -m pytest -q
 .venv\Scripts\python -m ruff check windanal tests
-node tests\dashboard\smoke.test.js; node tests\dashboard\explorer.test.js
+node tests\dashboard\smoke.test.js; node tests\dashboard\explorer.test.js; node tests\dashboard\investigate.test.js
 Invoke-Pester tests\collector                     # requires Pester >= 5.0
 Invoke-ScriptAnalyzer -Path collector -Recurse    # requires PSScriptAnalyzer
 .venv\Scripts\python -m windanal validate output\<run>              # collection or analysis vs. schema

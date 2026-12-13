@@ -47,7 +47,12 @@ class Evidence:
 
 @dataclass
 class Finding:
-    """A detection result. ``id`` is assigned by export (F0001.. ordered by severity, score)."""
+    """A detection result. ``id`` is assigned by export (F0001.. ordered by severity, score).
+
+    ``score`` may be a ``windanal.detect.scoring.Score`` (a float that remembers its parts) and ``evidence`` an
+    ``EvidenceList`` (a list that remembers per-day counts of *all* rows it was built from, not only the
+    capped sample). Export reads both through ``getattr`` so plain floats/lists keep working.
+    ``indicators``: what matched, as ``{"name": ..., "match": <matched text or None>}`` (for highlighting)."""
 
     rule: str
     title: str
@@ -62,6 +67,12 @@ class Finding:
     count: int = 1
     evidence: list[Evidence] = field(default_factory=list)
     id: str | None = None
+    indicators: list[dict[str, str | None]] = field(default_factory=list)
+    occurrences: dict[str, int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.occurrences is None:
+            self.occurrences = getattr(self.evidence, "daily", None)
 
 
 @dataclass

@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   var WA = global.WA;
-  var NAV_ORDER = ['overview', 'timeline', 'pattern', 'programs', 'network', 'services', 'auth', 'health', 'coverage', 'explorer'];
+  var NAV_ORDER = ['overview', 'findings', 'timeline', 'pattern', 'programs', 'network', 'services', 'auth', 'health', 'coverage', 'explorer'];
   var loadError = null;
 
   // ---------------------------------------------------------------- theme

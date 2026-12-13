@@ -10,12 +10,14 @@ import pandas as pd
 from windanal.context import AnalysisContext, Evidence, Finding
 from windanal.detect.common import (
     SHELLS,
+    USER_WRITABLE_RE,
     active,
     covered,
     data_get,
     evidence_from,
     file_exists,
     first_non_null,
+    indicator,
     is_system_path,
     is_user_writable,
     norm_path,
@@ -143,6 +145,19 @@ SUSPICIOUS_CMD = re.compile(
 )
 
 
+def _cmd_indicators(text: str | None, unsigned: bool = False) -> list[dict[str, str | None]]:
+    """Highlightable indicators for a command line / ImagePath / task action: script host or LOLBin,
+    user-writable folder, and (without a text match) an unsigned binary."""
+    out = []
+    if text and SUSPICIOUS_CMD.search(str(text)):
+        out.append(indicator("script host / LOLBin / encoded command", SUSPICIOUS_CMD, text))
+    if text and USER_WRITABLE_RE.search(str(text)):
+        out.append(indicator("user-writable folder", USER_WRITABLE_RE, text))
+    if unsigned:
+        out.append(indicator("unsigned binary", None, None))
+    return out
+
+
 def _path_risk(path: str | None, ctx: AnalysisContext) -> tuple[str, list[str]]:
     """Severity for a newly installed service image.
 
@@ -197,6 +212,7 @@ def new_services(ctx: AnalysisContext) -> list[Finding]:
             score=score(sev, in_detection=t0 >= ctx.baseline_end, indicators=1 + len(reasons)),
             why=f"Service '{name}' installed with image '{path}'" + (f"; {'; '.join(reasons)}." if reasons else "."),
             t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(grp),
+            indicators=_cmd_indicators(path, unsigned="binary is unsigned" in reasons),
         ))
     return out
 
@@ -212,14 +228,18 @@ def new_scheduled_tasks(ctx: AnalysisContext) -> list[Finding]:
         content = " ".join(str(data_get(r, "TaskContent", "TaskContentNew") or "") for _, r in grp.iterrows())
         t0, t1 = span(grp)
         indicators = []
+        marks = []
         if SUSPICIOUS_CMD.search(content):
             indicators.append("action runs a script host/LOLBin or encoded command")
+            marks.append(indicator("script host / LOLBin / encoded command", SUSPICIOUS_CMD, content))
         if is_user_writable(content):
             indicators.append("action points into a user-writable folder")
+            marks.append(indicator("user-writable folder", USER_WRITABLE_RE, content))
         dels = deleted[(_col(deleted, "task_name") == name) & (deleted["ts_utc"] >= t0)
                        & (deleted["ts_utc"] <= t0 + pd.Timedelta(hours=24))]
         if not dels.empty:
             indicators.append("task was deleted again within 24 h")
+            marks.append(indicator("deleted again within 24 h", None, None))
         ms_task = str(name).lower().startswith("\\microsoft\\")
         sev = "high" if indicators else ("info" if ms_task else "medium")
         out.append(Finding(
@@ -228,7 +248,7 @@ def new_scheduled_tasks(ctx: AnalysisContext) -> list[Finding]:
             score=score(sev, in_detection=t0 >= ctx.baseline_end, indicators=1 + len(indicators)),
             why=f"Task '{name}' registered" + (f"; {'; '.join(indicators)}." if indicators else
                                                (" under \\Microsoft\\ (usually an update)." if ms_task else ".")),
-            t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(pd.concat([grp, dels])),
+            t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(pd.concat([grp, dels])), indicators=marks,
         ))
     return out
 
@@ -378,6 +398,7 @@ def sysmon(ctx: AnalysisContext) -> list[Finding]:
                         ", but it also has legitimate uses: \\svcctl is the Service Control Manager's own pipe, "
                         "and \\Posh (PoshC2) is a short prefix other software can share.")),
                 t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(grp),
+                indicators=[indicator("attack-tool pipe name", TOOL_PIPE_RE if sev == "high" else WEAK_PIPE_RE, str(pn))],
             ))
     for _, r in sm[sm["event_id"] == 16].iterrows():
         out.append(Finding(
@@ -448,6 +469,7 @@ def snapshot_persistence(ctx: AnalysisContext) -> list[Finding]:
             score=score(sev, indicators=len(reasons)),
             why=f"{item.get('location')} → {str(item.get('command'))[:200]}; {'; '.join(reasons)}.",
             evidence=[Evidence("snapshot", str(item.get("name")), "autoruns")],
+            indicators=_cmd_indicators(item.get("command"), unsigned=signed is False),
         ))
     for item in ctx.snapshot_items("services"):
         path = item.get("path")
@@ -473,6 +495,7 @@ def snapshot_persistence(ctx: AnalysisContext) -> list[Finding]:
             score=score(sev, indicators=len(reasons)),
             why=f"Service '{item.get('name')}' ({item.get('start_mode')}) runs '{str(path)[:200]}'; {'; '.join(reasons)}.",
             evidence=[Evidence("snapshot", str(item.get("name")), "services")],
+            indicators=_cmd_indicators(path, unsigned=signed is False),
         ))
     return out
 
@@ -871,7 +894,8 @@ def suspicious_powershell(ctx: AnalysisContext) -> list[Finding]:
         if str(data_get(r, "MessageNumber") or "1") == "1" and data_get(r, "ScriptBlockId"):
             part1_sig[str(data_get(r, "ScriptBlockId"))] = _text_sig(r["_text"])
     for idx, r in cand.iterrows():
-        hits = {(name, tid) for name, rx, tid in PS_INDICATORS if rx.search(r["_text"])}
+        found = {(name, tid, rx) for name, rx, tid in PS_INDICATORS if rx.search(r["_text"])}
+        hits = {(name, tid) for name, tid, _ in found}
         is_4104 = int(r["event_id"]) == 4104
         if is_4104 and int(r.get("level") or 0) == 3:  # PowerShell's own keyword scan
             if not hits:
@@ -889,10 +913,15 @@ def suspicious_powershell(ctx: AnalysisContext) -> list[Finding]:
             shape = None if is_4104 or risky else _cmd_shape(r["_text"])
             sig = f"cmd:{shape}" if shape else _text_sig(r["_text"])
         g = groups.setdefault(sig, {"rows": [], "hits": set(), "text": r["_text"], "variants": set(),
-                                    "shape": sig[4:] if sig.startswith("cmd:") else None})
+                                    "shape": sig[4:] if sig.startswith("cmd:") else None, "marks": {}})
         g["rows"].append(idx)
         g["hits"].update(hits)
         g["variants"].add(_text_sig(r["_text"]))
+        for name, _, rx in found:
+            if g["marks"].get(name) is None:
+                g["marks"][name] = indicator(name, rx, r["_text"])["match"]
+        if (PS_AUTOFLAG, "T1059.001") in hits:
+            g["marks"].setdefault(PS_AUTOFLAG, None)
     out = []
     for g in groups.values():
         rows = ev.loc[g["rows"]]
@@ -908,6 +937,7 @@ def suspicious_powershell(ctx: AnalysisContext) -> list[Finding]:
             why=(f"{len(rows)} event(s) with indicators: {', '.join(shown)}."
                  + (f" {len(g['variants'])} distinct command lines of the same shape." if len(g["variants"]) > 1 else "")),
             t_start=t0, t_end=t1, count=len(rows), evidence=evidence_from(rows),
+            indicators=[{"name": n, "match": g["marks"].get(n)} for n in shown],
         ))
     if autoflag_only:
         rows = ev.loc[autoflag_only]
@@ -990,6 +1020,7 @@ def lolbins(ctx: AnalysisContext) -> list[Finding]:
                 score=score(lb.severity, in_detection=t0 >= ctx.baseline_end),
                 why=f"{lb.image} ran with suspicious arguments ({lb.what}) {len(grp)} time(s).",
                 t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(grp),
+                indicators=[{"name": "LOLBin", "match": lb.image}, indicator(lb.what, lb.args, " " + str(cmd) + " ")],
             ))
     return out
 
@@ -1010,6 +1041,7 @@ def office_spawns_shell(ctx: AnalysisContext) -> list[Finding]:
             score=score("high", in_detection=t0 >= ctx.baseline_end, indicators=2),
             why=f"{pa} launched {ch} {len(grp)} time(s); typical of malicious documents/macros.",
             t_start=t0, t_end=t1, count=len(grp), evidence=evidence_from(grp),
+            indicators=[{"name": "Office parent", "match": str(pa)}, {"name": "shell / LOLBin child", "match": str(ch)}],
         ))
     return out
 

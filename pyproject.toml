@@ -48,7 +48,7 @@ windanal = "windanal.cli:main"
 include = ["windanal*"]
 
 [tool.setuptools.package-data]
-windanal = ["catalog/*.yaml"]
+windanal = ["catalog/*.yaml", "detect/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

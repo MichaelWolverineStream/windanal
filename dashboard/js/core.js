@@ -15,7 +15,8 @@
  *   WA.state, WA.setState(patch), WA.on(name, fn), WA.emit(name, ...args)    state + event bus.
  *   WA.filterFindings(list, state)  pure finding filter.
  *   WA.registerView({id, title, render(container, data), onState(state, patch), dispose()})
- *   WA.navigate(id), WA.startRouter()      hash routing: #overview, #timeline, #pattern, #coverage, ...
+ *   WA.navigate(id, param?), WA.startRouter()   hash routing: #overview, #findings/F0003 (view/param), ...
+ *   WA.parseHash(hash), WA.currentParam(), WA.setParam(param, replace)   the param is the finding the drawer shows.
  *
  * State (WA.state):
  *   timeRange:      null | [startMs, endMs)   epoch ms UTC, synced with the timeline brush.
@@ -25,7 +26,8 @@
  *                   Set by the drawer ("Show in Event explorer") and read by the `explorer` view.
  *                   keys are event keys "<channel>#<record_id>"; other fields are ANDed; keys are ORed.
  *
- * Events bus names: 'data' (new data loaded), 'state' (state, patch), 'theme', 'route' (viewId).
+ * Events bus names: 'data' (new data loaded), 'state' (state, patch), 'theme', 'route' (viewId),
+ *   'route:param' (param or null, after every mount and on param-only hash changes), 'triage' (fingerprints).
  */
 (function (global) {
   'use strict';
@@ -384,11 +386,39 @@
     host.appendChild(body);
     try { def.render(body, WA.data); } catch (e) { WA.reportError(e); body.appendChild(WA.h('div', { class: 'errbox', text: 'This view failed to render: ' + e.message })); }
     WA.emit('route', def.id);
+    WA.emit('route:param', WA.currentParam());
   };
-  WA.currentId = function () { var h = (global.location && global.location.hash || '').replace(/^#/, ''); return WA.getView(h) ? h : 'overview'; };
-  WA.navigate = function (id) { if (global.location) { if (global.location.hash === '#' + id) WA.mountView(id); else global.location.hash = '#' + id; } };
+  WA.currentId = function () { var p = WA.parseHash(global.location && global.location.hash); return WA.getView(p.view) ? p.view : 'overview'; };
+  /** Pure: '#findings/F0003' -> {view: 'findings', param: 'F0003'}; '#timeline' -> {view: 'timeline', param: null}. */
+  WA.parseHash = function (hash) {
+    var h = String(hash || '').replace(/^#/, ''), i = h.indexOf('/');
+    var param = i >= 0 ? h.slice(i + 1) : null;
+    if (param !== null) { try { param = decodeURIComponent(param); } catch (e) { /* keep raw */ } }
+    return { view: i >= 0 ? h.slice(0, i) : h, param: param || null };
+  };
+  /** Param part of the current hash (e.g. the finding id the drawer shows), or null. */
+  WA.currentParam = function () { return WA.parseHash(global.location && global.location.hash).param; };
+  WA.navigate = function (id, param) {
+    if (!global.location) return;
+    var h = '#' + id + (param ? '/' + encodeURIComponent(param) : '');
+    if (global.location.hash === h) WA.mountView(id); else global.location.hash = h;
+  };
+  /** Change only the param of the current view's hash. replace: no new history entry. Returns false if unchanged. */
+  WA.setParam = function (param, replace) {
+    if (!global.location) return false;
+    var v = WA.currentView ? WA.currentView.id : WA.currentId(), h = '#' + v + (param ? '/' + encodeURIComponent(param) : '');
+    if (global.location.hash === h || (!param && global.location.hash === '' && v === 'overview')) return false;
+    if (replace && global.history && global.history.replaceState) global.history.replaceState(null, '', h);
+    else global.location.hash = h;
+    return true;
+  };
   WA.startRouter = function () {
-    global.addEventListener('hashchange', function () { WA.mountView(WA.currentId()); });
+    global.addEventListener('hashchange', function () {
+      var id = WA.currentId();
+      // same view, only the param changed (drawer opened/closed): keep the view, tell listeners
+      if (WA.currentView && WA.currentView.id === id && WA.data) WA.emit('route:param', WA.currentParam());
+      else WA.mountView(id);
+    });
     WA.on('state', function (st, patch) {
       var v = WA.currentView;
       if (!v || !WA.data) return;

@@ -235,9 +235,52 @@
           "t_start": {"$ref": "#/$defs/ts_or_null"},
           "t_end": {"$ref": "#/$defs/ts_or_null"},
           "count": {"type": "integer", "minimum": 1},
-          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+          "score_parts": {"type": "object", "additionalProperties": {"type": "number"}},
+          "indicators": {"type": "array", "items": {"type": "object", "required": ["name", "match"],
+            "properties": {"name": {"type": "string"}, "match": {"$ref": "#/$defs/s"}}}},
+          "occurrences": {"type": "object", "propertyNames": {"pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+            "additionalProperties": {"type": "integer", "minimum": 0}}
         }
       }
+    },
+    "event_details": {
+      "type": "object",
+      "additionalProperties": {"type": "object", "required": ["fields", "data", "message", "tags", "user_sid", "pid"],
+        "properties": {
+          "fields": {"type": "object", "additionalProperties": {"type": "string"}},
+          "data": {"type": "object", "additionalProperties": {"$ref": "#/$defs/s"}},
+          "message": {"$ref": "#/$defs/s"},
+          "tags": {"type": "array", "items": {"type": "string"}},
+          "user_sid": {"$ref": "#/$defs/s"},
+          "pid": {"type": ["integer", "null"]}
+        }}
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": {"type": "object", "required": ["title", "summary", "false_positives", "next_steps", "needs"],
+        "properties": {
+          "title": {"type": "string"}, "summary": {"type": "string"},
+          "false_positives": {"type": "array", "items": {"type": "string"}},
+          "next_steps": {"type": "array", "items": {"type": "string"}},
+          "needs": {"type": "array", "items": {"type": "string"}}
+        }}
+    },
+    "process_trees": {
+      "type": "object",
+      "propertyNames": {"pattern": "^F\\d{4,}$"},
+      "additionalProperties": {"type": "object", "required": ["nodes", "truncated"],
+        "properties": {
+          "truncated": {"type": "boolean"},
+          "nodes": {"type": "array", "items": {"type": "object",
+            "required": ["id", "parent", "image", "cmdline", "pid", "user", "integrity", "t", "key", "source", "focus"],
+            "properties": {
+              "id": {"type": "string"}, "parent": {"$ref": "#/$defs/s"}, "image": {"$ref": "#/$defs/s"},
+              "cmdline": {"$ref": "#/$defs/s"}, "pid": {"type": ["integer", "null"]}, "user": {"$ref": "#/$defs/s"},
+              "integrity": {"$ref": "#/$defs/s"}, "t": {"$ref": "#/$defs/ts_or_null"}, "key": {"$ref": "#/$defs/s"},
+              "source": {"enum": ["sysmon", "security", "inferred"]}, "focus": {"type": "boolean"}
+            }}}
+        }}
     },
     "events": {
       "type": "object",

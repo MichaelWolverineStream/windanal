@@ -1,4 +1,4 @@
-/* Overview: KPI tiles, capability/coverage banner, ranked findings list. */
+/* Overview: KPI tiles, capability/coverage banner, top findings (the full queue is the Findings view). */
 (function (global) {
   'use strict';
   var WA = global.WA, listHost = null, countEl = null, chipHost = null;
@@ -41,16 +41,16 @@
   }
 
   function findingRow(f) {
-    var a = WA.time.parse(f.t_start);
+    var a = WA.time.parse(f.t_start), st = WA.triage.get(f).status;
     var meta = [f.entity, WA.CATEGORY_LABELS[f.category] || f.category, a === null ? null : WA.time.fmt(a, 'dt'),
       f.attack && f.attack.length ? f.attack.join(', ') : null, f.count > 1 ? f.count + ' items' : null].filter(Boolean).join(' · ');
     return WA.h('li', null, WA.h('button', { class: 'frow', type: 'button', onclick: function () { WA.drawer.openFinding(f); } },
       WA.sevChip(f.severity),
       WA.h('div', null, WA.h('div', { class: 'ttl', text: f.title }), WA.h('div', { class: 'meta', text: meta })),
-      WA.h('div', { class: 'score', text: 'score ' + Math.round(f.score) })));
+      WA.h('div', { class: 'score', text: (st !== 'new' ? WA.triage.glyph(st) + ' ' + WA.triage.label(st) + ' · ' : '') + 'score ' + Math.round(f.score) })));
   }
 
-  var LIMIT = 300;
+  var LIMIT = 10;
   function renderChips() {
     WA.clear(chipHost);
     var all = WA.data.findings, counts = {};
@@ -64,12 +64,13 @@
   }
   function renderList() {
     var all = WA.data.findings.slice().sort(function (a, b) { return b.score - a.score; });
-    var shown = WA.filterFindings(all, WA.state);
-    countEl.textContent = shown.length + ' of ' + all.length + ' findings';
+    var shown = WA.filterFindings(all, WA.state), c = WA.triage.counts(all);
+    countEl.textContent = shown.length + ' of ' + all.length + ' findings · ' + c.reviewed + ' reviewed';
     WA.clear(listHost);
     if (!shown.length) { listHost.appendChild(WA.h('li', { class: 'vt-empty', text: all.length ? 'No findings match the current filters.' : 'No findings were produced for this window.' })); return; }
     shown.slice(0, LIMIT).forEach(function (f) { listHost.appendChild(findingRow(f)); });
-    if (shown.length > LIMIT) listHost.appendChild(WA.h('li', { class: 'vt-empty', text: 'Showing the top ' + LIMIT + ' by score. Narrow the filters to see the rest.' }));
+    if (shown.length > LIMIT) listHost.appendChild(WA.h('li', { class: 'vt-empty' }, 'Top ' + LIMIT + ' by score. ',
+      WA.h('a', { href: '#findings', text: 'Open the Findings view' }), ' to search, group and triage all ' + shown.length + '.'));
   }
 
   WA.registerView({
@@ -81,11 +82,13 @@
       countEl = WA.h('span', { class: 'vt-count', 'aria-live': 'polite' });
       listHost = WA.h('ul', { class: 'flist' });
       c.appendChild(WA.h('section', { class: 'card', 'aria-label': 'Findings' },
-        WA.h('h3', { text: 'Findings, ranked by score' }),
-        WA.h('div', { class: 'sub', text: 'Click a finding for its evidence. Filter by severity here or in the global filter bar.' }),
+        WA.h('h3', { text: 'Top findings by score' }),
+        WA.h('div', { class: 'sub' }, 'Click a finding for its evidence, context and process tree. Filter by severity here or in the global filter bar. ',
+          WA.h('a', { href: '#findings', text: 'Findings view' }), ' for the full triage queue.'),
         WA.h('div', { class: 'toolbar' }, chipHost, countEl), listHost));
       renderChips(); renderList();
     },
     onState: function () { if (listHost && listHost.isConnected) { renderChips(); renderList(); } }
   });
+  WA.on('triage', function () { if (listHost && listHost.isConnected) renderList(); });
 })(window);

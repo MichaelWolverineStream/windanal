@@ -45,7 +45,7 @@
     bar.appendChild(sevWrap);
     resetBtn = WA.h('button', { class: 'btn small', type: 'button', text: 'Reset filters', onclick: WA.resetFilters });
     bar.appendChild(resetBtn);
-    bar.appendChild(WA.h('span', { class: 'lbl', text: 'Time range, categories and severities apply to Overview, Timeline and event tables.' }));
+    bar.appendChild(WA.h('span', { class: 'lbl', text: 'Time range, categories and severities apply to Overview, Findings, Timeline and event tables.' }));
     F.refresh();
   };
 
