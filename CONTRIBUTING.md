@@ -1,7 +1,5 @@
 # Contributing to windanal
 
-Contributions, bug reports, false-positive reports, and new detection rules are welcome.
-
 ## Development Setup
 
 ### Python (analyzer & tests)
