@@ -50,7 +50,23 @@ Describe 'New-WaRunDirectory' {
         $out = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $out | Out-Null
         $script:Planted = Join-Path $out 'H_1'
-        New-Item -ItemType Directory -Path $script:Planted | Out-Null       # owned by the current, unelevated user
+        New-Item -ItemType Directory -Path $script:Planted | Out-Null
+        # Under an elevated shell (e.g. GitHub Actions windows-latest), new folders default to owner
+        # BUILTIN\Administrators (S-1-5-32-544). Reassign to the current user's own (non-admin) SID
+        # so the folder simulates an unelevated planter on disk; fall back to mocking Get-Acl only
+        # when running as SYSTEM (S-1-5-18), which has no non-admin user SID.
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        if ($script:WaAdminSids -notcontains $me.Value) {
+            $ownerSec = New-Object System.Security.AccessControl.DirectorySecurity
+            $ownerSec.SetOwner($me)
+            Set-Acl -LiteralPath $script:Planted -AclObject $ownerSec
+        } else {
+            Mock Get-Acl {
+                $sec = New-Object System.Security.AccessControl.DirectorySecurity
+                $sec.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-1001')))
+                return $sec
+            } -ParameterFilter { $LiteralPath -eq $script:Planted }
+        }
         # The free-name check runs before the folder appears; the create call then finds it already there.
         Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:Planted }
         # Without the owner field, so the create call itself does not need elevation in this test.

@@ -57,6 +57,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install sample generator dependency
+        run: python3 -m pip install "jsonschema>=4.20"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
