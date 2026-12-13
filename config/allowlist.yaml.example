@@ -1,0 +1,41 @@
+# windanal default allowlist template — see docs/data-schema.md §3.1
+# Copy this file to config/allowlist.yaml (gitignored) to add machine- or environment-specific rules.
+# If config/allowlist.yaml does not exist, windanal falls back to this file automatically.
+#
+# suppress_events: still counted in timeline/coverage; excluded from notable events and detections.
+# suppress_findings: dropped after detection.
+# known_good: zero out rarity / first-seen scores for matching entities.
+version: 1
+
+suppress_events:
+  - {provider: Microsoft-Windows-DistributedCOM, event_id: 10016, reason: "DCOM permission noise (benign, very common)"}
+  - {channel: "Microsoft-Windows-Store/Operational", levels: [0, 4, 5], reason: "Store informational chatter"}
+  - {channel: "Microsoft-Windows-Ntfs/Operational", levels: [0, 4, 5], reason: "NTFS informational chatter"}
+  - {channel: "Microsoft-Windows-AppXDeploymentServer/Operational", levels: [0, 4, 5], reason: "AppX informational chatter"}
+  - {channel: "Microsoft-Windows-Kernel-Clipboard/Operational", levels: [0, 4, 5], reason: "clipboard chatter"}
+  - {channel: "Microsoft-Windows-MF-FrameServer/Camera_FrameServer", levels: [0, 4, 5], reason: "camera frame server chatter"}
+  - {channel: "Microsoft-Windows-Audio/Operational", levels: [0, 4, 5], reason: "audio chatter"}
+  # PowerShell auto-logs (4104, Warning) the proxy code it generates for CDXML modules such as
+  # Defender's Get-MpComputerStatus; the collector itself triggers these. Generated, not written by anyone.
+  - {event_id: 4104, levels: [3], match: {script_text: '\$__cmdletization_'}, reason: "generated CDXML module proxy code"}
+  # Windows servicing rewrites file audit settings (SACLs) in bulk during every cumulative update.
+  - {provider: Microsoft-Windows-Security-Auditing, event_id: 4907, match: {image: '(?i)\\(?:tiworker|trustedinstaller|dismhost)\.exe$'}, reason: "Windows servicing updates file audit settings"}
+  # Windows components look up local group membership constantly (VSS and esentutl during the collector's
+  # SRUM copy, Task Scheduler, installers, UAC). Lookups by other programs (net.exe, scripts, tools) stay visible.
+  - {provider: Microsoft-Windows-Security-Auditing, event_id: 4799, match: {image: '(?i)^c:\\windows\\system32\\(?:vssvc|esentutl|svchost|taskhostw|msiexec|consent)\.exe$'}, reason: "group-membership lookups by Windows components"}
+  # Apps read their own saved credentials all the time; enumerations that return several credentials are kept.
+  - {provider: Microsoft-Windows-Security-Auditing, event_id: 5379, match: {result: '^[01]$'}, reason: "routine Credential Manager reads (0-1 credentials)"}
+  # Example environment-specific suppressions:
+  # - {channel: "Cisco Secure Client - ISE Posture", levels: [0, 4, 5], reason: "VPN posture chatter"}
+  # - {event_id: 4104, levels: [3], match: {script_text: 'MyCompanyModule'}, reason: "internal scripts"}
+
+suppress_findings:
+  # windanal's own collector, started as the README shows (-ExecutionPolicy Bypass -File ...)
+  - {rule: suspicious_powershell, entity_regex: '^(powershell|pwsh) .*-file invoke-windanalcollect\.ps1$', reason: "windanal collector"}
+  # Example finding suppression:
+  # - {rule: suspicious_powershell, entity_regex: '-command (add|remove|get)-appxpackage$', reason: "known updater"}
+
+known_good:
+  programs: []      # regexes on image_norm, e.g. '(?i)^c:\\program files\\mytool\\'
+  destinations: []  # regexes on dst_host / dst_ip / url host
+  src_ips: []       # exact IPs or CIDR ranges, e.g. '10.0.0.0/8'

@@ -1,0 +1,3738 @@
+# windanal event catalog — format: docs/data-schema.md §2
+# Categories, tags and entity names are closed sets defined in windanal/__init__.py.
+# Field names MUST match the collector's `data` flattening (named Data -> name, unnamed -> _1.._n,
+# UserData children -> localName). Every entry carries a `# verified:` marker:
+#   local-sample    field names dumped from a real event on the authoring machine (collector rules)
+#   local-manifest  field names read from the installed provider manifest / message table
+#                   (Get-WinEvent -ListProvider ... .Events[].Template) - same names the XML uses
+#   docs            field names taken from Microsoft Learn event pages
+#   UNVERIFIED      from upstream knowledge only; confirm on a real event
+# Security-log entries could not be sampled unelevated; see the report for the elevated double-check list.
+# Firewall (Win11 renumbered): 2004/2097 rule added, 2005/2099 rule modified, 2006/2052 rule deleted,
+#   2033/2059 all rules deleted, 2002/2083 setting changed (2003 = per-profile), 2008 GP applied,
+#   2010 interface profile changed, 2051 tenant-restrictions policy update, 2098 rule listed at start,
+#   2011 blocked an app from accepting inbound. Direction: 1=in 2=out. Action: 2=block 3=allow.
+version: 1
+
+events:
+  # ======================================================================================
+  # AUTH
+  # ======================================================================================
+  # verified: docs
+  - id: sec-4624-logon-rdp
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4624, when: {LogonType: ["10", "12"]}}
+    category: auth
+    subcategory: logon
+    severity: low
+    attack: [T1021.001]
+    tags: [logon_success, session_logon, remote_access]
+    summary: "RDP logon {user_domain}\\{user} from {src_ip}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      logon_id: TargetLogonId
+      src_ip: IpAddress
+      src_port: IpPort
+      src_host: WorkstationName
+      image: ProcessName
+
+  # verified: docs
+  - id: sec-4624-logon-unlock
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4624, when: {LogonType: ["7", "13"]}}
+    category: auth
+    subcategory: logon
+    severity: info
+    tags: [logon_success, session_unlock]
+    summary: "Unlock {user_domain}\\{user}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      logon_id: TargetLogonId
+      src_ip: IpAddress
+      image: ProcessName
+
+  # verified: docs
+  - id: sec-4624-logon-network
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4624, when: {LogonType: ["3", "8"]}}
+    category: auth
+    subcategory: logon
+    severity: info
+    attack: [T1021.002]
+    tags: [logon_success, net_inbound]
+    summary: "Network logon {user_domain}\\{user} from {src_ip} ({src_host})"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      logon_id: TargetLogonId
+      src_ip: IpAddress
+      src_port: IpPort
+      src_host: WorkstationName
+      image: ProcessName
+
+  # verified: docs
+  - id: sec-4624-logon
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4624}
+    category: auth
+    subcategory: logon
+    severity: info
+    attack: [T1078]
+    tags: [logon_success]
+    summary: "Logon type {logon_type} {user_domain}\\{user} from {src_ip}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      logon_id: TargetLogonId
+      src_ip: IpAddress
+      src_port: IpPort
+      src_host: WorkstationName
+      image: ProcessName
+
+  # verified: docs
+  - id: sec-4625-logon-failed-rdp
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4625, when: {LogonType: ["10", "12"]}}
+    category: auth
+    subcategory: logon_failure
+    severity: medium
+    attack: [T1110, T1021.001]
+    tags: [logon_failure, remote_access]
+    summary: "Failed RDP logon {user_domain}\\{user} from {src_ip} ({status})"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      src_ip: IpAddress
+      src_port: IpPort
+      src_host: WorkstationName
+      image: ProcessName
+      status: Status
+      result: SubStatus
+
+  # verified: docs
+  - id: sec-4625-logon-failed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4625}
+    category: auth
+    subcategory: logon_failure
+    severity: low
+    attack: [T1110]
+    tags: [logon_failure]
+    summary: "Failed logon type {logon_type} {user_domain}\\{user} from {src_ip} ({status}/{result})"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      src_ip: IpAddress
+      src_port: IpPort
+      src_host: WorkstationName
+      image: ProcessName
+      status: Status
+      result: SubStatus
+
+  # verified: docs
+  - id: sec-4634-logoff
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4634}
+    category: auth
+    subcategory: logoff
+    severity: info
+    tags: [logoff, session_logoff]
+    summary: "Logoff type {logon_type} {user_domain}\\{user}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_type: LogonType
+      logon_id: TargetLogonId
+
+  # verified: docs
+  - id: sec-4647-logoff-user
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4647}
+    category: auth
+    subcategory: logoff
+    severity: info
+    tags: [logoff, session_logoff]
+    summary: "User-initiated logoff {user_domain}\\{user}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_id: TargetLogonId
+
+  # verified: docs
+  - id: sec-4648-explicit-creds
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4648}
+    category: auth
+    subcategory: explicit_credentials
+    severity: low
+    attack: [T1078]
+    tags: [explicit_creds]
+    summary: "{user} used explicit creds of {target_user} to reach {dst_host} via {image}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+      dst_host: TargetServerName
+      src_ip: IpAddress
+      src_port: IpPort
+      image: ProcessName
+
+  # verified: docs
+  - id: sec-4672-special-privileges
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4672}
+    category: auth
+    subcategory: privileges
+    severity: info
+    attack: [T1078.003]
+    tags: [special_privileges]
+    summary: "Special privileges assigned to {user_domain}\\{user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      privileges: PrivilegeList
+
+  # verified: docs
+  - id: sec-4720-account-created
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4720}
+    category: auth
+    subcategory: account_management
+    severity: medium
+    attack: [T1136.001]
+    tags: [account_change]
+    summary: "Account {target_user} created by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4722-account-enabled
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4722}
+    category: auth
+    subcategory: account_management
+    severity: low
+    tags: [account_change]
+    summary: "Account {target_user} enabled by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4724-password-reset
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4724}
+    category: auth
+    subcategory: account_management
+    severity: medium
+    attack: [T1098]
+    tags: [account_change]
+    summary: "Password reset for {target_user} by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4725-account-disabled
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4725}
+    category: auth
+    subcategory: account_management
+    severity: low
+    tags: [account_change]
+    summary: "Account {target_user} disabled by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4726-account-deleted
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4726}
+    category: auth
+    subcategory: account_management
+    severity: medium
+    attack: [T1531]
+    tags: [account_change]
+    summary: "Account {target_user} deleted by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4738-account-changed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4738}
+    category: auth
+    subcategory: account_management
+    severity: low
+    attack: [T1098]
+    tags: [account_change]
+    summary: "Account {target_user} changed by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4740-lockout
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4740}
+    category: auth
+    subcategory: lockout
+    severity: medium
+    attack: [T1110]
+    tags: [lockout, account_change]
+    summary: "Account {target_user} locked out (caller {src_host})"
+    fields:
+      target_user: TargetUserName
+      src_host: TargetDomainName
+      user: SubjectUserName
+
+  # 4728 global group, 4732 local group, 4756 universal group: member added. TargetUserName = group name
+  # (no `group` entity exists, so it goes into `result`; MemberName = added principal).
+  # verified: docs
+  - id: sec-4732-local-group-member-added
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4732}
+    category: auth
+    subcategory: group_management
+    severity: medium
+    attack: [T1098]
+    tags: [group_change, account_change]
+    summary: "{target_user} added to local group {result} by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: MemberName
+      result: TargetUserName
+
+  # verified: docs
+  - id: sec-4728-global-group-member-added
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4728}
+    category: auth
+    subcategory: group_management
+    severity: medium
+    attack: [T1098]
+    tags: [group_change, account_change]
+    summary: "{target_user} added to global group {result} by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: MemberName
+      result: TargetUserName
+
+  # verified: docs
+  - id: sec-4756-universal-group-member-added
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4756}
+    category: auth
+    subcategory: group_management
+    severity: medium
+    attack: [T1098]
+    tags: [group_change, account_change]
+    summary: "{target_user} added to universal group {result} by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: MemberName
+      result: TargetUserName
+
+  # verified: docs
+  - id: sec-4776-credential-validation
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4776}
+    category: auth
+    subcategory: credential_validation
+    severity: info
+    attack: [T1110]
+    tags: [credential_validation]
+    summary: "NTLM validation of {target_user} from {src_host} status {status}"
+    fields:
+      target_user: TargetUserName
+      src_host: Workstation
+      status: Status
+      result: PackageName
+
+  # verified: local-manifest
+  - id: sec-4768-kerberos-tgt
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4768}
+    category: auth
+    subcategory: credential_validation
+    severity: info
+    tags: [credential_validation]
+    summary: "Kerberos TGT for {target_user} from {src_ip} status {status}"
+    fields:
+      target_user: TargetUserName
+      user_domain: TargetDomainName
+      src_ip: IpAddress
+      src_port: IpPort
+      status: Status
+
+  # verified: local-manifest
+  - id: sec-4771-kerberos-preauth-failed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4771}
+    category: auth
+    subcategory: credential_validation
+    severity: low
+    attack: [T1110]
+    tags: [credential_validation, logon_failure]
+    summary: "Kerberos pre-auth failed for {target_user} from {src_ip} ({status})"
+    fields:
+      target_user: TargetUserName
+      src_ip: IpAddress
+      src_port: IpPort
+      status: Status
+
+  # verified: docs
+  - id: sec-4798-local-groups-enumerated
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4798}
+    category: auth
+    subcategory: enumeration
+    severity: info
+    attack: [T1087.001]
+    summary: "{user} enumerated local groups of {target_user} via {image}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+      image: CallerProcessName
+      pid_data: CallerProcessId
+
+  # verified: docs
+  - id: sec-4799-group-membership-enumerated
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4799}
+    category: auth
+    subcategory: enumeration
+    severity: info
+    attack: [T1069.001]
+    summary: "{user} enumerated membership of group {target_user} via {image}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      target_user: TargetUserName
+      image: CallerProcessName
+      pid_data: CallerProcessId
+
+  # verified: docs
+  - id: sec-4800-workstation-locked
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4800}
+    category: auth
+    subcategory: lock
+    severity: info
+    tags: [session_lock]
+    summary: "Workstation locked {user_domain}\\{user}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_id: TargetLogonId
+
+  # verified: docs
+  - id: sec-4801-workstation-unlocked
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4801}
+    category: auth
+    subcategory: lock
+    severity: info
+    tags: [session_unlock]
+    summary: "Workstation unlocked {user_domain}\\{user}"
+    fields:
+      user: TargetUserName
+      user_domain: TargetDomainName
+      logon_id: TargetLogonId
+
+  # 4778/4779 use AccountName/AccountDomain/LogonID (note LogonID casing) and ClientName/ClientAddress.
+  # verified: docs
+  - id: sec-4778-session-reconnected
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4778}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_reconnect]
+    summary: "Session reconnected {user_domain}\\{user} from {src_ip} ({src_host})"
+    fields:
+      user: AccountName
+      user_domain: AccountDomain
+      logon_id: LogonID
+      src_host: ClientName
+      src_ip: ClientAddress
+      result: SessionName
+
+  # verified: docs
+  - id: sec-4779-session-disconnected
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4779}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_disconnect]
+    summary: "Session disconnected {user_domain}\\{user} from {src_ip} ({src_host})"
+    fields:
+      user: AccountName
+      user_domain: AccountDomain
+      logon_id: LogonID
+      src_host: ClientName
+      src_ip: ClientAddress
+      result: SessionName
+
+  # System log Winlogon: TSId = session id, UserSid = user.
+  # verified: local-sample
+  - id: winlogon-7001-logon
+    match: {provider: Microsoft-Windows-Winlogon, channel: System, event_id: 7001}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_logon]
+    summary: "Winlogon user logon {user}"
+    fields:
+      user: UserSid
+
+  # verified: local-sample
+  - id: winlogon-7002-logoff
+    match: {provider: Microsoft-Windows-Winlogon, channel: System, event_id: 7002}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_logoff]
+    summary: "Winlogon user logoff {user}"
+    fields:
+      user: UserSid
+
+  # verified: local-sample
+  - id: lsm-21-session-logon
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 21}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_logon]
+    summary: "Session logon {user} (source {src_ip})"
+    fields:
+      user: User
+      src_ip: Address
+
+  # verified: local-sample
+  - id: lsm-22-shell-start
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 22}
+    category: auth
+    subcategory: session
+    severity: info
+    summary: "Shell started for {user} (source {src_ip})"
+    fields:
+      user: User
+      src_ip: Address
+
+  # verified: local-sample
+  - id: lsm-23-session-logoff
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 23}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_logoff]
+    summary: "Session logoff {user}"
+    fields:
+      user: User
+
+  # verified: local-sample
+  - id: lsm-24-session-disconnect
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 24}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_disconnect]
+    summary: "Session disconnected {user} (source {src_ip})"
+    fields:
+      user: User
+      src_ip: Address
+
+  # no local sample of 25 in the window; template identical to 24 per provider message (%1 user %2 id %3 address)
+  # verified: local-manifest
+  - id: lsm-25-session-reconnect
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 25}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_reconnect]
+    summary: "Session reconnected {user} (source {src_ip})"
+    fields:
+      user: User
+      src_ip: Address
+
+  # verified: local-sample
+  - id: lsm-39-40-session-disconnected-reason
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: [39, 40]}
+    category: auth
+    subcategory: session
+    severity: info
+    tags: [session_disconnect]
+    summary: "Session disconnected (reason/source {result})"
+    fields:
+      result: [Reason, Source]
+
+  # verified: local-sample
+  - id: lsm-41-session-arbitration
+    match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager, event_id: 41}
+    category: auth
+    subcategory: session
+    severity: info
+    summary: "Session arbitration for {user}"
+    fields:
+      user: User
+
+  # RDP inbound: authentication succeeded before the session is created (Param1 user, Param2 domain, Param3 source IP).
+  # verified: local-manifest
+  - id: rcm-1149-rdp-auth-success
+    match: {provider: Microsoft-Windows-TerminalServices-RemoteConnectionManager, event_id: 1149}
+    category: auth
+    subcategory: rdp_inbound
+    severity: medium
+    attack: [T1021.001]
+    tags: [remote_access, net_inbound, logon_success]
+    summary: "RDP authentication succeeded {user_domain}\\{user} from {src_ip}"
+    fields:
+      user: Param1
+      user_domain: Param2
+      src_ip: Param3
+
+  # verified: local-manifest
+  - id: rcm-261-rdp-listener-connection
+    match: {provider: Microsoft-Windows-TerminalServices-RemoteConnectionManager, event_id: 261}
+    category: auth
+    subcategory: rdp_inbound
+    severity: low
+    tags: [remote_access, net_inbound]
+    summary: "RDP listener {result} received a connection"
+    fields:
+      result: listenerName
+
+  # verified: local-manifest
+  - id: rdpcorets-131-connection-accepted
+    match: {provider: Microsoft-Windows-RemoteDesktopServices-RdpCoreTS, event_id: 131}
+    category: auth
+    subcategory: rdp_inbound
+    severity: medium
+    attack: [T1021.001]
+    tags: [remote_access, net_inbound]
+    summary: "RDP {protocol} connection accepted from {src_ip}"
+    fields:
+      protocol: ConnType
+      src_ip: ClientIP
+
+  # 140 = connection from client IP failed because user name / password is wrong (NLA failure)
+  # verified: local-manifest
+  - id: rdpcorets-140-rdp-auth-failed
+    match: {provider: Microsoft-Windows-RemoteDesktopServices-RdpCoreTS, event_id: 140}
+    category: auth
+    subcategory: rdp_inbound
+    severity: medium
+    attack: [T1110, T1021.001]
+    tags: [remote_access, net_inbound, logon_failure]
+    summary: "RDP logon failed from {src_ip}"
+    fields:
+      src_ip: IPString
+
+  # verified: local-sample
+  - id: ups-1-profile-logon
+    match: {provider: Microsoft-Windows-User Profiles Service, event_id: 1}
+    category: auth
+    subcategory: profile
+    severity: info
+    tags: [session_logon]
+    summary: "User profile logon notification (session {result})"
+    fields:
+      user: "@user_sid"
+      result: Session
+
+  # verified: local-sample
+  - id: ups-4-profile-logoff
+    match: {provider: Microsoft-Windows-User Profiles Service, event_id: 4}
+    category: auth
+    subcategory: profile
+    severity: info
+    tags: [session_logoff]
+    summary: "User profile logoff notification (session {result})"
+    fields:
+      user: "@user_sid"
+      result: Session
+
+  # verified: local-sample
+  - id: aad-1097-1098-token-error
+    match: {provider: Microsoft-Windows-AAD, event_id: [1097, 1098]}
+    category: auth
+    subcategory: cloud_auth
+    severity: info
+    summary: "AAD token operation error {status}"
+    fields:
+      status: Error
+      user: "@user_sid"
+
+  # verified: local-sample
+  - id: ntlm-4020-4021-ntlm-auth
+    match: {provider: Microsoft-Windows-NTLM, event_id: [4020, 4021]}
+    category: auth
+    subcategory: ntlm
+    severity: info
+    summary: "NTLM auth by {user} via {image} to {dst_host}"
+    fields:
+      user: Username
+      user_domain: DomainName
+      image: ProcessName
+      dst_host: TargetMachine
+      dst_ip: TargetIP
+      app: TargetService
+
+  # ======================================================================================
+  # PROCESS
+  # ======================================================================================
+  # verified: docs
+  - id: sec-4688-process-created
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4688}
+    category: process
+    subcategory: create
+    severity: info
+    tags: [process_start]
+    summary: "{image} started by {parent_image}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      image: NewProcessName
+      parent_image: ParentProcessName
+      cmdline: CommandLine
+      pid_data: NewProcessId
+      target_user: TargetUserName
+
+  # verified: docs
+  - id: sec-4689-process-exited
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4689}
+    category: process
+    subcategory: exit
+    severity: info
+    tags: [process_end]
+    summary: "{image} exited ({status})"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      image: ProcessName
+      pid_data: ProcessId
+      status: Status
+
+  # Sysmon field names: checked against the registered provider manifest (Get-WinEvent -ListProvider
+  # Microsoft-Windows-Sysmon; Sysmon 15.3, schema 4.50) on 2026-12-13. Same for every sysmon-* entry.
+  # verified: local-manifest
+  - id: sysmon-1-process-create
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 1}
+    category: process
+    subcategory: create
+    severity: info
+    tags: [process_start]
+    summary: "{image} started by {parent_image}"
+    fields:
+      user: User
+      logon_id: LogonId
+      image: Image
+      parent_image: ParentImage
+      cmdline: CommandLine
+      pid_data: ProcessId
+      hash: Hashes
+
+  # verified: local-manifest
+  - id: sysmon-5-process-terminated
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 5}
+    category: process
+    subcategory: exit
+    severity: info
+    tags: [process_end]
+    summary: "{image} terminated"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+
+  # Shell-Core RunOnce/Run execution. 9707 start / 9708 finish of a startup command (Command = command line).
+  # verified: local-sample
+  - id: shellcore-9707-autorun-start
+    match: {provider: Microsoft-Windows-Shell-Core, channel: Microsoft-Windows-Shell-Core/Operational, event_id: 9707}
+    category: process
+    subcategory: autorun
+    severity: low
+    attack: [T1547.001]
+    tags: [autorun_run, process_start]
+    summary: "Startup command started: {cmdline}"
+    fields:
+      cmdline: Command
+
+  # verified: local-sample
+  - id: shellcore-9708-autorun-end
+    match: {provider: Microsoft-Windows-Shell-Core, channel: Microsoft-Windows-Shell-Core/Operational, event_id: 9708}
+    category: process
+    subcategory: autorun
+    severity: info
+    attack: [T1547.001]
+    tags: [autorun_run, process_end]
+    summary: "Startup command finished: {cmdline}"
+    fields:
+      cmdline: Command
+      pid_data: PID
+
+  # verified: local-sample
+  - id: shellcore-9705-9706-runkey-enum
+    match: {provider: Microsoft-Windows-Shell-Core, channel: Microsoft-Windows-Shell-Core/Operational, event_id: [9705, 9706]}
+    category: persistence
+    subcategory: runkey
+    severity: info
+    attack: [T1547.001]
+    summary: "Run key enumeration {result}"
+    fields:
+      result: KeyName
+
+  # Program-Telemetry compat-fix events show a program launched (evidence of execution).
+  # verified: local-sample
+  - id: appexp-500-505-program-launch
+    match: {provider: Microsoft-Windows-Application-Experience, event_id: [500, 505]}
+    category: process
+    subcategory: compat_shim
+    severity: info
+    summary: "Compat fix {app} applied to {image}"
+    fields:
+      image: ExePath
+      app: FixName
+      pid_data: ProcessId
+
+  # 502 is the MSI variant: the fix applies to a Windows Installer package, not an executable.
+  # verified: local-sample
+  - id: appexp-502-msi-compat-fix
+    match: {provider: Microsoft-Windows-Application-Experience, event_id: 502}
+    category: software
+    subcategory: compat_shim
+    severity: info
+    summary: "Compat fix {app} applied to installer {file_path}"
+    fields:
+      file_path: MsiPath
+      app: FixName
+      pid_data: ClientProcessId
+
+  # verified: local-sample
+  - id: pca-17-compat-assistant
+    match: {provider: Microsoft-Windows-Program-Compatibility-Assistant, event_id: 17}
+    category: process
+    subcategory: compat_assistant
+    severity: info
+    summary: "Compatibility Assistant flagged {image} ({result})"
+    fields:
+      image: ExePath
+      result: ResolverName
+
+  # ======================================================================================
+  # SERVICE
+  # ======================================================================================
+  # verified: local-sample
+  - id: scm-7045-service-installed
+    match: {provider: Service Control Manager, channel: System, event_id: 7045}
+    category: service
+    subcategory: install
+    severity: medium
+    attack: [T1543.003]
+    tags: [service_installed]
+    summary: "Service {service} installed: {service_path} ({start_type}) as {user}"
+    fields:
+      service: ServiceName
+      service_path: ImagePath
+      start_type: StartType
+      user: AccountName
+      result: ServiceType
+
+  # param1 service display name, param2 old start type, param3 new start type, param4 short name
+  # verified: local-sample
+  - id: scm-7040-start-type-changed
+    match: {provider: Service Control Manager, channel: System, event_id: 7040}
+    category: service
+    subcategory: start_type
+    severity: low
+    attack: [T1543.003]
+    tags: [service_start_type]
+    summary: "Service {service} start type {result} -> {start_type}"
+    fields:
+      service: [param4, param1]
+      start_type: param3
+      result: param2
+
+  # %1 service display name, %2 state ("running"/"stopped"/...); documented in schema §1.2 example
+  # verified: local-manifest
+  - id: scm-7036-state-change
+    match: {provider: Service Control Manager, channel: System, event_id: 7036}
+    category: service
+    subcategory: state
+    severity: info
+    tags: [service_state]
+    summary: "Service {service} entered state {status}"
+    fields:
+      service: param1
+      status: param2
+
+  # verified: local-sample
+  - id: scm-7000-failed-to-start
+    match: {provider: Service Control Manager, channel: System, event_id: 7000}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Service {service} failed to start ({status})"
+    fields:
+      service: param1
+      status: param2
+
+  # verified: local-manifest
+  - id: scm-7001-dependency-failed
+    match: {provider: Service Control Manager, channel: System, event_id: 7001}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Service {service} depends on {result} which failed ({status})"
+    fields:
+      service: param1
+      result: param2
+      status: param3
+
+  # 7009/7011: %1 timeout ms, %2 service
+  # verified: local-manifest
+  - id: scm-7009-7011-timeout
+    match: {provider: Service Control Manager, channel: System, event_id: [7009, 7011]}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Service {service} timeout ({status} ms)"
+    fields:
+      service: param2
+      status: param1
+
+  # verified: local-manifest
+  - id: scm-7022-hung-on-start
+    match: {provider: Service Control Manager, channel: System, event_id: 7022}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Service {service} hung on starting"
+    fields:
+      service: param1
+
+  # verified: local-manifest
+  - id: scm-7023-7024-terminated-error
+    match: {provider: Service Control Manager, channel: System, event_id: [7023, 7024]}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Service {service} terminated with error {status}"
+    fields:
+      service: param1
+      status: param2
+
+  # 7026: list of boot-start drivers that did not load (newline separated in param1)
+  # verified: local-sample
+  - id: scm-7026-driver-not-loaded
+    match: {provider: Service Control Manager, channel: System, event_id: 7026}
+    category: service
+    subcategory: failure
+    severity: medium
+    tags: [service_failure]
+    summary: "Boot/system-start drivers failed to load: {service}"
+    fields:
+      service: param1
+
+  # 7031: %1 service %2 count %3 ms until action %5 action; 7034: %1 service %2 count
+  # verified: local-manifest
+  - id: scm-7031-7034-terminated-unexpectedly
+    match: {provider: Service Control Manager, channel: System, event_id: [7031, 7034]}
+    category: service
+    subcategory: failure
+    severity: medium
+    attack: [T1489]
+    tags: [service_failure]
+    summary: "Service {service} terminated unexpectedly ({result}x)"
+    fields:
+      service: param1
+      result: param2
+
+  # verified: docs
+  - id: sec-4697-service-installed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4697}
+    category: service
+    subcategory: install
+    severity: medium
+    attack: [T1543.003]
+    tags: [service_installed]
+    summary: "Service {service} installed by {user}: {service_path} ({start_type})"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      service: ServiceName
+      service_path: ServiceFileName
+      start_type: ServiceStartType
+      result: ServiceAccount
+
+  # ======================================================================================
+  # PERSISTENCE
+  # ======================================================================================
+  # 4698-4702 carry the full task XML in TaskContent (TaskContentNew for 4702); not mapped (too large).
+  # verified: docs
+  - id: sec-4698-task-created
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4698}
+    category: persistence
+    subcategory: scheduled_task
+    severity: medium
+    attack: [T1053.005]
+    tags: [task_created]
+    summary: "Scheduled task {task_name} created by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      task_name: TaskName
+
+  # verified: docs
+  - id: sec-4699-task-deleted
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4699}
+    category: persistence
+    subcategory: scheduled_task
+    severity: low
+    attack: [T1053.005]
+    tags: [task_deleted]
+    summary: "Scheduled task {task_name} deleted by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      task_name: TaskName
+
+  # verified: docs
+  - id: sec-4700-4701-task-enabled-disabled
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: [4700, 4701]}
+    category: persistence
+    subcategory: scheduled_task
+    severity: low
+    attack: [T1053.005]
+    tags: [task_updated]
+    summary: "Scheduled task {task_name} enabled/disabled by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      task_name: TaskName
+
+  # verified: docs
+  - id: sec-4702-task-updated
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4702}
+    category: persistence
+    subcategory: scheduled_task
+    severity: medium
+    attack: [T1053.005]
+    tags: [task_updated]
+    summary: "Scheduled task {task_name} updated by {user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      task_name: TaskName
+
+  # TaskScheduler/Operational is disabled by default (and was disabled on the authoring box).
+  # verified: local-manifest
+  - id: tasksched-106-task-registered
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: 106}
+    category: persistence
+    subcategory: scheduled_task
+    severity: medium
+    attack: [T1053.005]
+    tags: [task_created]
+    summary: "Task {task_name} registered by {user}"
+    fields:
+      task_name: TaskName
+      user: UserContext
+
+  # verified: local-manifest
+  - id: tasksched-140-task-updated
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: 140}
+    category: persistence
+    subcategory: scheduled_task
+    severity: low
+    attack: [T1053.005]
+    tags: [task_updated]
+    summary: "Task {task_name} updated by {user}"
+    fields:
+      task_name: TaskName
+      user: UserName
+
+  # verified: local-manifest
+  - id: tasksched-141-task-deleted
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: 141}
+    category: persistence
+    subcategory: scheduled_task
+    severity: low
+    tags: [task_deleted]
+    summary: "Task {task_name} deleted by {user}"
+    fields:
+      task_name: TaskName
+      user: UserName
+
+  # 200 = action started (ActionName = executable path), 201 = action completed
+  # verified: local-manifest
+  - id: tasksched-200-201-action
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: [200, 201]}
+    category: persistence
+    subcategory: scheduled_task
+    severity: info
+    tags: [task_run]
+    summary: "Task {task_name} action {image}"
+    fields:
+      task_name: TaskName
+      image: ActionName
+
+  # verified: local-manifest
+  - id: tasksched-129-task-process-created
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: 129}
+    category: persistence
+    subcategory: scheduled_task
+    severity: info
+    tags: [task_run, process_start]
+    summary: "Task {task_name} launched {image}"
+    fields:
+      task_name: TaskName
+      image: Path
+      pid_data: ProcessID
+
+  # verified: local-manifest
+  - id: tasksched-100-102-119-task-start-finish
+    match: {provider: Microsoft-Windows-TaskScheduler, channel: Microsoft-Windows-TaskScheduler/Operational, event_id: [100, 102, 119]}
+    category: persistence
+    subcategory: scheduled_task
+    severity: info
+    tags: [task_run]
+    summary: "Task {task_name} run state change ({user})"
+    fields:
+      task_name: TaskName
+      user: [UserContext, UserName]
+
+  # 5857 provider loaded, 5858 operation failed, 5860 temporary subscription, 5861 permanent subscription
+  # verified: local-sample
+  - id: wmi-5857-provider-started
+    match: {provider: Microsoft-Windows-WMI-Activity, event_id: 5857}
+    category: system
+    subcategory: wmi
+    severity: info
+    summary: "WMI provider {app} started in {image}"
+    fields:
+      app: ProviderName
+      image: HostProcess
+      pid_data: ProcessID
+      file_path: ProviderPath
+      result: Code
+
+  # verified: local-sample
+  - id: wmi-5858-operation-failed
+    match: {provider: Microsoft-Windows-WMI-Activity, event_id: 5858}
+    category: health
+    subcategory: wmi
+    severity: info
+    summary: "WMI operation failed for {user} from {src_host} ({result})"
+    fields:
+      user: User
+      src_host: ClientMachine
+      pid_data: ClientProcessId
+      result: ResultCode
+      query: Operation
+
+  # verified: local-sample
+  - id: wmi-5860-temporary-subscription
+    match: {provider: Microsoft-Windows-WMI-Activity, event_id: 5860}
+    category: persistence
+    subcategory: wmi
+    severity: low
+    attack: [T1546.003]
+    tags: [wmi_persistence]
+    summary: "Temporary WMI event subscription by {user} from {src_host}"
+    fields:
+      user: User
+      src_host: ClientMachine
+      pid_data: Processid
+      query: Query
+
+  # verified: local-sample
+  - id: wmi-5861-permanent-subscription
+    match: {provider: Microsoft-Windows-WMI-Activity, event_id: 5861}
+    category: persistence
+    subcategory: wmi
+    severity: high
+    attack: [T1546.003]
+    tags: [wmi_persistence]
+    summary: "Permanent WMI event subscription: filter {rule_name} consumer {result}"
+    fields:
+      rule_name: ESS
+      result: CONSUMER
+
+  # ======================================================================================
+  # NETWORK
+  # ======================================================================================
+  # BITS: 3 job created, 4 job complete, 5 cancelled, 59 transfer started, 60 transfer stopped (hr = status),
+  # 61 transfer error, 16403 file added to job
+  # verified: local-sample
+  - id: bits-3-job-created
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 3}
+    category: network
+    subcategory: bits
+    severity: info
+    summary: "BITS job {app} created by {user} ({image})"
+    fields:
+      app: jobTitle
+      user: jobOwner
+      image: processPath
+      pid_data: processId
+
+  # verified: local-sample
+  - id: bits-4-job-complete
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 4}
+    category: network
+    subcategory: bits
+    severity: info
+    tags: [net_outbound]
+    summary: "BITS job {app} complete ({bytes_recv} bytes) for {user}"
+    fields:
+      app: jobTitle
+      user: jobOwner
+      bytes_recv: bytesTransferred
+
+  # verified: local-sample
+  - id: bits-5-job-cancelled
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 5}
+    category: network
+    subcategory: bits
+    severity: info
+    summary: "BITS job {app} cancelled ({user})"
+    fields:
+      app: jobTitle
+      user: jobOwner
+      pid_data: processId
+
+  # verified: local-sample
+  - id: bits-59-transfer-started
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 59}
+    category: network
+    subcategory: bits
+    severity: info
+    attack: [T1197]
+    tags: [net_outbound]
+    summary: "BITS transfer {app} started: {url}"
+    fields:
+      app: name
+      url: url
+      bytes_recv: bytesTransferred
+
+  # verified: local-sample
+  - id: bits-60-transfer-stopped
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 60}
+    category: network
+    subcategory: bits
+    severity: info
+    attack: [T1197]
+    tags: [net_outbound]
+    summary: "BITS transfer {app} stopped ({bytes_recv}/{result} bytes, hr {status}): {url}"
+    fields:
+      app: name
+      url: url
+      bytes_recv: bytesTransferred
+      result: bytesTotal
+      status: hr
+
+  # verified: local-sample
+  - id: bits-61-transfer-error
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 61}
+    category: network
+    subcategory: bits
+    severity: low
+    attack: [T1197]
+    tags: [net_outbound]
+    summary: "BITS transfer {app} error {status}: {url}"
+    fields:
+      app: name
+      url: url
+      status: hr
+
+  # verified: local-sample
+  - id: bits-16403-job-file
+    match: {provider: Microsoft-Windows-Bits-Client, event_id: 16403}
+    category: network
+    subcategory: bits
+    severity: info
+    attack: [T1197]
+    summary: "BITS job {app} file {file_path} from {url}"
+    fields:
+      app: jobTitle
+      user: jobOwner
+      url: RemoteName
+      file_path: LocalName
+      pid_data: processId
+
+  # DNS-Client/Operational (disabled by default). Names from the provider manifest.
+  # 3006 query start, 3008 query complete (with results), 3010 sent to server, 3011 response, 3016/3018 cache,
+  # 3019/3020 network query.
+  # verified: local-manifest
+  - id: dns-3006-query-start
+    match: {provider: Microsoft-Windows-DNS-Client, event_id: 3006}
+    category: network
+    subcategory: dns
+    severity: info
+    tags: [dns_query]
+    summary: "DNS query {query} (type {result})"
+    fields:
+      query: QueryName
+      result: QueryType
+
+  # verified: local-manifest
+  - id: dns-3008-query-complete
+    match: {provider: Microsoft-Windows-DNS-Client, event_id: 3008}
+    category: network
+    subcategory: dns
+    severity: info
+    tags: [dns_query]
+    summary: "DNS query {query} -> {result} ({status})"
+    fields:
+      query: QueryName
+      result: QueryResults
+      status: QueryStatus
+
+  # verified: local-manifest
+  - id: dns-3010-3011-server-query
+    match: {provider: Microsoft-Windows-DNS-Client, event_id: [3010, 3011]}
+    category: network
+    subcategory: dns
+    severity: info
+    summary: "DNS query {query} via server {dst_ip}"
+    fields:
+      query: QueryName
+      dst_ip: DnsServerIpAddress
+      status: ResponseStatus
+      pid_data: ClientPID
+
+  # verified: local-manifest
+  - id: dns-3016-3018-3019-3020-query-detail
+    match: {provider: Microsoft-Windows-DNS-Client, event_id: [3016, 3018, 3019, 3020]}
+    category: network
+    subcategory: dns
+    severity: info
+    summary: "DNS query {query} -> {result} ({status})"
+    fields:
+      query: QueryName
+      result: QueryResults
+      status: Status
+      pid_data: ClientPID
+
+  # Sysmon 3 / 22 (manifest names, see sysmon-1). Initiated is "true" for outbound.
+  # verified: local-manifest
+  - id: sysmon-3-network-connect-outbound
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 3, when: {Initiated: ["true"]}}
+    category: network
+    subcategory: connection
+    severity: info
+    tags: [net_connect, net_outbound]
+    summary: "{image} -> {dst_ip}:{dst_port} ({dst_host})"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      protocol: Protocol
+      src_ip: SourceIp
+      src_port: SourcePort
+      dst_ip: DestinationIp
+      dst_port: DestinationPort
+      dst_host: DestinationHostname
+      direction: Initiated
+
+  # verified: local-manifest
+  - id: sysmon-3-network-connect
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 3}
+    category: network
+    subcategory: connection
+    severity: info
+    tags: [net_connect, net_inbound]
+    summary: "{src_ip}:{src_port} -> {image} port {dst_port}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      protocol: Protocol
+      src_ip: SourceIp
+      src_port: SourcePort
+      dst_ip: DestinationIp
+      dst_port: DestinationPort
+      dst_host: DestinationHostname
+      direction: Initiated
+
+  # verified: local-manifest
+  - id: sysmon-22-dns-query
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 22}
+    category: network
+    subcategory: dns
+    severity: info
+    tags: [dns_query]
+    summary: "{image} queried {query} -> {result}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      query: QueryName
+      result: QueryResults
+      status: QueryStatus
+
+  # --- other Sysmon events (manifest names, see sysmon-1) ---
+  # verified: local-manifest
+  - id: sysmon-2-file-time-changed
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 2}
+    category: integrity
+    subcategory: file_time
+    severity: info
+    attack: [T1070.006]
+    summary: "{image} changed the creation time of {file_path}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: TargetFilename
+      result: PreviousCreationUtcTime
+
+  # verified: local-manifest
+  - id: sysmon-4-service-stopped
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 4, when: {State: ["Stopped"]}}
+    category: integrity
+    subcategory: sysmon_state
+    severity: medium
+    attack: [T1562.001]
+    tags: [eventlog_stopped]
+    summary: "Sysmon service stopped (version {status})"
+    fields:
+      result: State
+      status: Version
+
+  # verified: local-manifest
+  - id: sysmon-4-service-state
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 4}
+    category: system
+    subcategory: sysmon_state
+    severity: info
+    summary: "Sysmon service {result} (version {status})"
+    fields:
+      result: State
+      status: Version
+
+  # verified: local-manifest
+  - id: sysmon-6-driver-loaded
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 6}
+    category: device
+    subcategory: driver_load
+    severity: info
+    summary: "Driver {file_path} loaded ({status}: {result})"
+    fields:
+      file_path: ImageLoaded
+      hash: Hashes
+      status: SignatureStatus
+      result: Signature
+
+  # verified: local-manifest
+  - id: sysmon-7-image-loaded
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 7}
+    category: process
+    subcategory: image_load
+    severity: info
+    summary: "{image} loaded {file_path} ({status})"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: ImageLoaded
+      hash: Hashes
+      status: SignatureStatus
+      result: Signature
+
+  # verified: local-manifest
+  - id: sysmon-8-remote-thread
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 8}
+    category: process
+    subcategory: injection
+    severity: medium
+    attack: [T1055]
+    summary: "{image} created a thread in {file_path} (start module {result})"
+    fields:
+      user: SourceUser
+      target_user: TargetUser
+      image: SourceImage
+      pid_data: SourceProcessId
+      file_path: TargetImage
+      result: StartModule
+
+  # verified: local-manifest
+  - id: sysmon-9-raw-disk-read
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 9}
+    category: integrity
+    subcategory: raw_access
+    severity: low
+    attack: [T1006]
+    summary: "{image} read {device} directly"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      device: Device
+
+  # verified: local-manifest
+  - id: sysmon-10-process-access
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 10}
+    category: process
+    subcategory: process_access
+    severity: info
+    summary: "{image} opened {file_path} (access {status})"
+    fields:
+      user: SourceUser
+      target_user: TargetUser
+      image: SourceImage
+      pid_data: SourceProcessId
+      file_path: TargetImage
+      status: GrantedAccess
+
+  # verified: local-manifest
+  - id: sysmon-11-file-created
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 11}
+    category: system
+    subcategory: file_create
+    severity: info
+    summary: "{image} created {file_path}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: TargetFilename
+
+  # 12 key created/deleted, 13 value set, 14 key/value renamed. EventType: CreateKey, DeleteKey, SetValue ...
+  # verified: local-manifest
+  - id: sysmon-12-14-registry
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: [12, 13, 14]}
+    category: persistence
+    subcategory: registry
+    severity: info
+    summary: "{image} {status} {query} = {result}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      status: EventType
+      query: TargetObject
+      result: [Details, NewName]
+
+  # Mostly Zone.Identifier streams (Mark of the Web): Contents holds ZoneId and the download URL.
+  # verified: local-manifest
+  - id: sysmon-15-stream-created
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 15}
+    category: software
+    subcategory: download
+    severity: info
+    summary: "{image} wrote stream {file_path}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: TargetFilename
+      hash: Hash
+      result: Contents
+
+  # verified: local-manifest
+  - id: sysmon-16-config-changed
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 16}
+    category: integrity
+    subcategory: sysmon_config
+    severity: low
+    attack: [T1562.001]
+    summary: "Sysmon configuration changed ({result})"
+    fields:
+      result: Configuration
+      hash: ConfigurationFileHash
+
+  # 17 pipe created, 18 pipe connected
+  # verified: local-manifest
+  - id: sysmon-17-18-named-pipe
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: [17, 18]}
+    category: process
+    subcategory: named_pipe
+    severity: info
+    summary: "{image} {status} pipe {query}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      status: EventType
+      query: PipeName
+
+  # 19 filter, 20 consumer (Type, Destination = what it runs), 21 consumer-to-filter binding
+  # verified: local-manifest
+  - id: sysmon-19-21-wmi-subscription
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: [19, 20, 21]}
+    category: persistence
+    subcategory: wmi
+    severity: medium
+    attack: [T1546.003]
+    tags: [wmi_persistence]
+    summary: "WMI {result} {status} by {user}: {task_name}"
+    fields:
+      user: User
+      status: Operation
+      result: EventType
+      task_name: [Name, Consumer]
+      cmdline: [Destination, Query]
+
+  # 23 file deleted (archived), 26 file delete detected
+  # verified: local-manifest
+  - id: sysmon-23-26-file-deleted
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: [23, 26]}
+    category: system
+    subcategory: file_delete
+    severity: info
+    summary: "{image} deleted {file_path}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: TargetFilename
+      hash: Hashes
+
+  # verified: local-manifest
+  - id: sysmon-24-clipboard
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 24}
+    category: other
+    subcategory: clipboard
+    severity: info
+    summary: "{image} changed the clipboard"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      hash: Hashes
+
+  # verified: local-manifest
+  - id: sysmon-25-process-tampering
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 25}
+    category: process
+    subcategory: tampering
+    severity: medium
+    attack: [T1055.012]
+    summary: "Process image tampering in {image}: {result}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      result: Type
+
+  # 27 executable blocked, 28 shredding blocked, 29 executable detected
+  # verified: local-manifest
+  - id: sysmon-27-29-file-block
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: [27, 28, 29]}
+    category: security_product
+    subcategory: sysmon_block
+    severity: low
+    summary: "Sysmon file event for {file_path} by {image}"
+    fields:
+      user: User
+      image: Image
+      pid_data: ProcessId
+      file_path: TargetFilename
+      hash: Hashes
+
+  # verified: local-manifest
+  - id: sysmon-255-error
+    match: {provider: Microsoft-Windows-Sysmon, channel: Microsoft-Windows-Sysmon/Operational, event_id: 255}
+    category: health
+    subcategory: sysmon
+    severity: low
+    summary: "Sysmon error {status}: {result}"
+    fields:
+      status: ID
+      result: Description
+
+  # WFP: Direction is %%14593 (outbound) / %%14592 (inbound) in the raw XML.
+  # verified: docs
+  - id: sec-5156-wfp-allowed-inbound
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5156, when: {Direction: ["%%14592"]}}
+    category: network
+    subcategory: wfp
+    severity: info
+    tags: [net_connect, net_inbound]
+    summary: "WFP allowed inbound {src_ip}:{src_port} -> {image} port {dst_port}"
+    fields:
+      image: Application
+      pid_data: ProcessID
+      src_ip: SourceAddress
+      src_port: SourcePort
+      dst_ip: DestAddress
+      dst_port: DestPort
+      protocol: Protocol
+      direction: Direction
+
+  # verified: docs
+  - id: sec-5156-wfp-allowed-outbound
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5156, when: {Direction: ["%%14593"]}}
+    category: network
+    subcategory: wfp
+    severity: info
+    tags: [net_connect, net_outbound]
+    summary: "WFP allowed {image} -> {dst_ip}:{dst_port}"
+    fields:
+      image: Application
+      pid_data: ProcessID
+      src_ip: SourceAddress
+      src_port: SourcePort
+      dst_ip: DestAddress
+      dst_port: DestPort
+      protocol: Protocol
+      direction: Direction
+
+  # verified: docs
+  - id: sec-5156-wfp-allowed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5156}
+    category: network
+    subcategory: wfp
+    severity: info
+    tags: [net_connect]
+    summary: "WFP allowed {image} {src_ip}:{src_port} -> {dst_ip}:{dst_port}"
+    fields:
+      image: Application
+      pid_data: ProcessID
+      src_ip: SourceAddress
+      src_port: SourcePort
+      dst_ip: DestAddress
+      dst_port: DestPort
+      protocol: Protocol
+      direction: Direction
+
+  # verified: docs
+  - id: sec-5157-wfp-blocked-inbound
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5157, when: {Direction: ["%%14592"]}}
+    category: firewall
+    subcategory: wfp_block
+    severity: low
+    tags: [fw_block, net_inbound]
+    summary: "WFP blocked inbound {src_ip}:{src_port} -> {image} port {dst_port}"
+    fields:
+      image: Application
+      pid_data: ProcessID
+      src_ip: SourceAddress
+      src_port: SourcePort
+      dst_ip: DestAddress
+      dst_port: DestPort
+      protocol: Protocol
+      direction: Direction
+
+  # verified: docs
+  - id: sec-5157-wfp-blocked
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5157}
+    category: firewall
+    subcategory: wfp_block
+    severity: low
+    tags: [fw_block]
+    summary: "WFP blocked {image} {src_ip}:{src_port} -> {dst_ip}:{dst_port}"
+    fields:
+      image: Application
+      pid_data: ProcessID
+      src_ip: SourceAddress
+      src_port: SourcePort
+      dst_ip: DestAddress
+      dst_port: DestPort
+      protocol: Protocol
+      direction: Direction
+
+  # 5158: permitted to bind a local port (note ProcessId casing differs from 5156/5157)
+  # verified: docs
+  - id: sec-5158-wfp-bind-allowed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5158}
+    category: network
+    subcategory: wfp
+    severity: info
+    tags: [net_inbound]
+    summary: "WFP allowed {image} to bind {src_ip}:{src_port}"
+    fields:
+      image: Application
+      pid_data: ProcessId
+      src_ip: SourceAddress
+      src_port: SourcePort
+      protocol: Protocol
+
+  # verified: local-sample
+  - id: winrm-6-session-create
+    match: {provider: Microsoft-Windows-WinRM, event_id: 6}
+    category: network
+    subcategory: winrm
+    severity: low
+    attack: [T1021.006]
+    tags: [net_outbound]
+    summary: "WinRM session to {dst_host}"
+    fields:
+      dst_host: connection
+
+  # verified: local-manifest
+  - id: winrm-91-request
+    match: {provider: Microsoft-Windows-WinRM, event_id: 91}
+    category: network
+    subcategory: winrm
+    severity: low
+    attack: [T1021.006]
+    tags: [remote_access, net_inbound]
+    summary: "WinRM request for {query}"
+    fields:
+      query: resourceUri  # a WS-Management resource (schema URI), not a network address
+
+  # verified: local-sample
+  # 145 / 142: client-side WS-Management operations (CIM, PowerShell remoting), usually against localhost
+  - id: winrm-145-operation
+    match: {provider: Microsoft-Windows-WinRM, event_id: 145}
+    category: network
+    subcategory: winrm_client
+    severity: info
+    summary: "WinRM {result} on {query}"
+    fields:
+      result: operationName
+      query: resourceUri
+
+  # verified: local-sample
+  - id: winrm-142-operation-error
+    match: {provider: Microsoft-Windows-WinRM, event_id: 142}
+    category: network
+    subcategory: winrm_client
+    severity: low
+    summary: "WinRM {result} error {status}"
+    fields:
+      result: operationName
+      status: errorCode
+
+  # Logged on the *client* by the process that made a WS-Management request (CIM or PowerShell remoting),
+  # e.g. "The client cannot connect to the destination". The data field is named authFailureMessage, but
+  # this is not an inbound logon failure: no source address, nothing to brute-force.
+  # verified: local-sample
+  - id: winrm-161-client-request-failed
+    match: {provider: Microsoft-Windows-WinRM, event_id: 161}
+    category: network
+    subcategory: winrm_client
+    severity: low
+    summary: "WinRM client request failed: {result}"
+    fields:
+      result: authFailureMessage
+
+  # NetworkProfile: State 1 = connected, 2 = disconnected (10000 / 10001). Type 0 = wired?/1 wireless per profile manager.
+  # verified: local-sample
+  - id: netprofile-10000-connected
+    match: {provider: Microsoft-Windows-NetworkProfile, event_id: 10000}
+    category: network
+    subcategory: context
+    severity: info
+    tags: [net_connect]
+    summary: "Network connected: {network_name}"
+    fields:
+      network_name: Name
+      result: Category
+      device: Guid
+
+  # verified: local-sample
+  - id: netprofile-10001-disconnected
+    match: {provider: Microsoft-Windows-NetworkProfile, event_id: 10001}
+    category: network
+    subcategory: context
+    severity: info
+    tags: [net_disconnect]
+    summary: "Network disconnected: {network_name}"
+    fields:
+      network_name: Name
+      result: Category
+      device: Guid
+
+  # verified: local-sample
+  - id: wlan-8001-connected
+    match: {provider: Microsoft-Windows-WLAN-AutoConfig, event_id: 8001}
+    category: network
+    subcategory: wifi
+    severity: info
+    tags: [net_connect]
+    summary: "Wi-Fi connected to {ssid} ({result})"
+    fields:
+      ssid: SSID
+      network_name: ProfileName
+      device: InterfaceDescription
+      result: AuthenticationAlgorithm
+
+  # verified: local-manifest
+  - id: wlan-8003-disconnected
+    match: {provider: Microsoft-Windows-WLAN-AutoConfig, event_id: 8003}
+    category: network
+    subcategory: wifi
+    severity: info
+    tags: [net_disconnect]
+    summary: "Wi-Fi disconnected from {ssid} ({result})"
+    fields:
+      ssid: SSID
+      network_name: ProfileName
+      device: InterfaceDescription
+      result: ReasonCode
+
+  # verified: local-manifest
+  - id: wlan-8002-connect-failed
+    match: {provider: Microsoft-Windows-WLAN-AutoConfig, event_id: 8002}
+    category: network
+    subcategory: wifi
+    severity: low
+    summary: "Wi-Fi connection to {ssid} failed ({result})"
+    fields:
+      ssid: SSID
+      network_name: ProfileName
+      device: InterfaceDescription
+      result: ReasonCode
+
+  # verified: local-sample
+  - id: wlan-8000-connecting
+    match: {provider: Microsoft-Windows-WLAN-AutoConfig, event_id: 8000}
+    category: network
+    subcategory: wifi
+    severity: info
+    summary: "Wi-Fi connecting to {ssid}"
+    fields:
+      ssid: SSID
+      network_name: ProfileName
+      device: InterfaceDescription
+
+  # verified: local-manifest
+  - id: wlan-11006-security-failed
+    match: {provider: Microsoft-Windows-WLAN-AutoConfig, event_id: 11006}
+    category: network
+    subcategory: wifi
+    severity: low
+    summary: "Wi-Fi security failed for {ssid} ({result})"
+    fields:
+      ssid: SSID
+      device: Adapter
+      result: ReasonCode
+
+  # verified: local-sample
+  - id: dhcp-client-50065-50067-lease
+    match: {provider: Microsoft-Windows-Dhcp-Client, channel: Microsoft-Windows-Dhcp-Client/Admin, event_id: [50065, 50067]}
+    category: network
+    subcategory: dhcp
+    severity: info
+    summary: "DHCP activity on {network_name}"
+    fields:
+      network_name: NetworkHintString
+      device: HWAddress
+
+  # verified: local-sample
+  - id: ncsi-4042-capability
+    match: {provider: Microsoft-Windows-NCSI, event_id: 4042}
+    category: network
+    subcategory: context
+    severity: info
+    summary: "Connectivity capability {result} (was {status})"
+    fields:
+      result: Capability
+      status: PreviousCapability
+      device: InterfaceGuid
+
+  # Cisco Secure Client / AnyConnect: classic provider csc_vpnagent, one unnamed Data (_1 = free text).
+  # The message table (vpnevents.dll) contains only "%1", so IDs cannot be decoded from metadata.
+  # 2009 termination reason code (a VPN session ended), 2061 VPN tunnel adapter went down. Connect IDs unknown.
+  # verified: local-sample
+  - id: cisco-vpnagent-2009-session-terminated
+    match: {provider: csc_vpnagent, channel: "Cisco Secure Client - AnyConnect VPN", event_id: 2009}
+    category: network
+    subcategory: vpn
+    severity: info
+    tags: [vpn_disconnect]
+    summary: "VPN session terminated"
+
+  # verified: local-sample
+  - id: cisco-vpnagent-2061-tunnel-down
+    match: {provider: csc_vpnagent, channel: "Cisco Secure Client - AnyConnect VPN", event_id: 2061}
+    category: network
+    subcategory: vpn
+    severity: info
+    tags: [vpn_disconnect]
+    summary: "VPN tunnel interface went down"
+
+  # verified: local-sample
+  - id: cisco-vpnagent-2019-2121-agent-start
+    match: {provider: csc_vpnagent, channel: "Cisco Secure Client - AnyConnect VPN", event_id: [2019, 2121]}
+    category: network
+    subcategory: vpn
+    severity: info
+    summary: "VPN agent started"
+
+  # PhoneHome / feedback upload chatter (Function: ... text in _1)
+  # verified: local-sample
+  - id: cisco-vpnagent-1-2-phonehome
+    match: {provider: csc_vpnagent, channel: "Cisco Secure Client - AnyConnect VPN", event_id: [1, 2]}
+    category: network
+    subcategory: vpn_telemetry
+    severity: info
+    summary: "VPN agent diagnostic message"
+
+  # ======================================================================================
+  # FIREWALL
+  # ======================================================================================
+  # verified: local-sample
+  - id: wfas-2004-2097-rule-added
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2004, 2097]}
+    category: firewall
+    subcategory: rule_added
+    severity: info
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall rule added: {rule_name} (dir {direction}, action {result}, {image})"
+    fields:
+      rule_name: RuleName
+      app: ApplicationPath
+      service: ServiceName
+      direction: Direction
+      protocol: Protocol
+      result: Action
+      user: ModifyingUser
+      image: ModifyingApplication
+      dst_port: RemotePorts
+      src_port: LocalPorts
+
+  # verified: local-sample
+  - id: wfas-2005-2099-rule-modified
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2005, 2099]}
+    category: firewall
+    subcategory: rule_modified
+    severity: info
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall rule modified: {rule_name} (dir {direction}, action {result}, {image})"
+    fields:
+      rule_name: RuleName
+      app: ApplicationPath
+      service: ServiceName
+      direction: Direction
+      protocol: Protocol
+      result: Action
+      user: ModifyingUser
+      image: ModifyingApplication
+      dst_port: RemotePorts
+      src_port: LocalPorts
+
+  # verified: local-sample
+  - id: wfas-2006-2052-rule-deleted
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2006, 2052]}
+    category: firewall
+    subcategory: rule_deleted
+    severity: info
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall rule deleted: {rule_name} by {image}"
+    fields:
+      rule_name: RuleName
+      user: ModifyingUser
+      image: ModifyingApplication
+
+  # verified: local-sample
+  - id: wfas-2033-2059-all-rules-deleted
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2033, 2059]}
+    category: firewall
+    subcategory: rules_reset
+    severity: medium
+    attack: [T1562.004]
+    tags: [fw_rule_change, fw_setting_change]
+    summary: "All firewall rules deleted by {image}"
+    fields:
+      user: ModifyingUser
+      image: ModifyingApplication
+      result: "Store Type"
+
+  # verified: local-sample
+  # Global settings (FW_GLOBAL_CONFIG). SettingType 2 = current profile (value 2 private / 4 public): routine.
+  - id: wfas-2002-2083-setting-changed
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2002, 2083]}
+    category: firewall
+    subcategory: setting_changed
+    severity: info
+    tags: [fw_setting_change]
+    summary: "Firewall global setting {result} changed by {image}"
+    fields:
+      result: SettingType
+      status: SettingValue
+      user: ModifyingUser
+      image: ModifyingApplication
+
+  # verified: local-manifest
+  # Per-profile settings (FW_PROFILE_CONFIG): 2003 (older builds) / 2082 (Win11). SettingType 1 = EnableFirewall;
+  # SettingValue is little-endian hex (00000000 = off). Template: Profiles,SettingType,SettingValueSize,SettingValue,SettingValueString,...
+  - id: wfas-2003-2082-profile-setting-changed
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: [2003, 2082]}
+    category: firewall
+    subcategory: profile_setting_changed
+    severity: low
+    attack: [T1562.004]
+    tags: [fw_setting_change]
+    summary: "Firewall setting {result} changed to {status} by {image}"
+    fields:
+      result: SettingType
+      status: [SettingValueString, SettingValue]
+      user: ModifyingUser
+      image: ModifyingApplication
+
+  # verified: local-sample
+  - id: wfas-2008-gp-applied
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: 2008}
+    category: firewall
+    subcategory: policy
+    severity: info
+    tags: [fw_setting_change]
+    summary: "Firewall Group Policy settings applied"
+
+  # verified: local-sample
+  - id: wfas-2051-tenant-restrictions
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: 2051}
+    category: firewall
+    subcategory: policy
+    severity: info
+    tags: [fw_setting_change]
+    summary: "Firewall tenant-restrictions policy update (error {status})"
+    fields:
+      status: ErrorCode
+
+  # verified: local-sample
+  - id: wfas-2010-profile-changed
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: 2010}
+    category: firewall
+    subcategory: profile
+    severity: info
+    summary: "Firewall profile on {device} changed {status} -> {result}"
+    fields:
+      device: InterfaceName
+      status: OldProfile
+      result: NewProfile
+
+  # 2011: Windows Defender Firewall blocked an app from accepting incoming connections (inbound attempt)
+  # verified: local-manifest
+  - id: wfas-2011-inbound-app-blocked
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: 2011}
+    category: firewall
+    subcategory: inbound_blocked
+    severity: low
+    tags: [fw_block, net_inbound]
+    summary: "Firewall blocked {image} from accepting inbound on port {dst_port}"
+    fields:
+      image: ApplicationPath
+      dst_port: Port
+      protocol: Protocol
+      pid_data: ProcessId
+      user: ModifyingUser
+
+  # verified: local-manifest
+  - id: wfas-2098-rule-listed
+    match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security, event_id: 2098}
+    category: firewall
+    subcategory: rule_listed
+    severity: info
+    summary: "Firewall rule loaded at start: {rule_name}"
+    fields:
+      rule_name: RuleName
+      app: ApplicationPath
+
+  # verified: docs
+  - id: sec-4946-fw-rule-added
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4946}
+    category: firewall
+    subcategory: rule_added
+    severity: low
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall exception rule added: {rule_name}"
+    fields:
+      rule_name: RuleName
+
+  # verified: docs
+  - id: sec-4947-fw-rule-modified
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4947}
+    category: firewall
+    subcategory: rule_modified
+    severity: low
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall exception rule modified: {rule_name}"
+    fields:
+      rule_name: RuleName
+
+  # verified: docs
+  - id: sec-4948-fw-rule-deleted
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4948}
+    category: firewall
+    subcategory: rule_deleted
+    severity: low
+    attack: [T1562.004]
+    tags: [fw_rule_change]
+    summary: "Firewall exception rule deleted: {rule_name}"
+    fields:
+      rule_name: RuleName
+
+  # verified: docs
+  - id: sec-4950-fw-setting-changed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4950}
+    category: firewall
+    subcategory: setting_changed
+    severity: low
+    attack: [T1562.004]
+    tags: [fw_setting_change]
+    summary: "Firewall setting {result} changed to {status}"
+    fields:
+      result: SettingType
+      status: SettingValue
+
+  # ======================================================================================
+  # SECURITY PRODUCT
+  # ======================================================================================
+  # Defender data keys contain spaces (e.g. "Threat Name"); they are the <Data Name=...> values verbatim.
+  # 1006 = detection (legacy), 1116 = detected
+  # verified: local-manifest
+  - id: defender-1116-threat-detected
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1116}
+    category: security_product
+    subcategory: detection
+    severity: high
+    tags: [av_detection]
+    summary: "Defender detected {threat_name} in {file_path}"
+    fields:
+      threat_name: "Threat Name"
+      file_path: Path
+      user: "Detection User"
+      image: "Process Name"
+      status: "Severity Name"
+      result: "Action Name"
+
+  # verified: local-manifest
+  - id: defender-1006-threat-detected-legacy
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1006}
+    category: security_product
+    subcategory: detection
+    severity: high
+    tags: [av_detection]
+    summary: "Defender detected {threat_name} in {file_path}"
+    fields:
+      threat_name: "Threat Name"
+      file_path: "Path Found"
+      user: User
+      image: "Process Name"
+      status: "Severity Name"
+
+  # 1117 action taken, 1007 action taken (legacy)
+  # verified: local-manifest
+  - id: defender-1117-action-taken
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1117}
+    category: security_product
+    subcategory: remediation
+    severity: medium
+    tags: [av_action]
+    summary: "Defender action {result} on {threat_name} ({file_path})"
+    fields:
+      threat_name: "Threat Name"
+      file_path: Path
+      user: "Remediation User"
+      image: "Process Name"
+      result: "Action Name"
+      status: "Error Code"
+
+  # verified: local-manifest
+  - id: defender-1007-action-taken-legacy
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1007}
+    category: security_product
+    subcategory: remediation
+    severity: medium
+    tags: [av_action]
+    summary: "Defender action {result} on {threat_name} ({file_path})"
+    fields:
+      threat_name: "Threat Name"
+      file_path: Path
+      user: User
+      result: "Cleaning Action"
+      status: "Status Code"
+
+  # verified: local-manifest
+  - id: defender-1118-1119-action-failed
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: [1118, 1119]}
+    category: security_product
+    subcategory: remediation
+    severity: high
+    tags: [av_action]
+    summary: "Defender action {result} FAILED on {threat_name} ({file_path}) error {status}"
+    fields:
+      threat_name: "Threat Name"
+      file_path: Path
+      user: "Remediation User"
+      image: "Process Name"
+      result: "Action Name"
+      status: "Error Code"
+
+  # ASR rule: 1121 blocked, 1122 audit
+  # verified: local-manifest
+  - id: defender-1121-asr-blocked
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1121}
+    category: security_product
+    subcategory: asr
+    severity: high
+    tags: [av_action]
+    summary: "ASR rule {rule_name} blocked {image} ({file_path})"
+    fields:
+      rule_name: RuleType
+      user: User
+      image: Path
+      app: "Process Name"
+      cmdline: "Target Commandline"
+      file_path: "Involved File"
+
+  # verified: local-manifest
+  - id: defender-1122-asr-audit
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1122}
+    category: security_product
+    subcategory: asr
+    severity: medium
+    tags: [av_detection]
+    summary: "ASR rule {rule_name} (audit) matched {image} ({file_path})"
+    fields:
+      rule_name: RuleType
+      user: User
+      image: Path
+      app: "Process Name"
+      cmdline: "Target Commandline"
+      file_path: "Involved File"
+
+  # Network protection: 1125 audit, 1126 block
+  # verified: local-manifest
+  - id: defender-1125-1126-network-protection
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: [1125, 1126]}
+    category: security_product
+    subcategory: network_protection
+    severity: medium
+    tags: [av_detection]
+    summary: "Network protection {image} -> {dst_host}"
+    fields:
+      user: User
+      image: "Process Name"
+      dst_host: Destination
+
+  # verified: local-manifest
+  - id: defender-2001-2003-update-failed
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: [2001, 2003]}
+    category: security_product
+    subcategory: update
+    severity: low
+    summary: "Defender update failed ({status})"
+    fields:
+      status: "Error Code"
+      user: User
+
+  # 3002 = real-time protection feature failed; 5001 RTP disabled; 5010 scanning for malware disabled;
+  # 5012 scanning for viruses disabled
+  # verified: local-manifest
+  - id: defender-3002-rtp-error
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 3002}
+    category: security_product
+    subcategory: protection_state
+    severity: high
+    attack: [T1562.001]
+    tags: [av_disabled]
+    summary: "Defender real-time protection feature {result} failed ({status})"
+    fields:
+      result: "Feature Name"
+      status: "Error Code"
+
+  # verified: local-manifest
+  - id: defender-5001-5010-5012-protection-disabled
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: [5001, 5010, 5012]}
+    category: security_product
+    subcategory: protection_state
+    severity: high
+    attack: [T1562.001]
+    tags: [av_disabled]
+    summary: "Defender protection disabled"
+
+  # verified: local-manifest
+  - id: defender-5004-feature-config-changed
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 5004}
+    category: security_product
+    subcategory: config
+    severity: medium
+    attack: [T1562.001]
+    tags: [av_config_change]
+    summary: "Defender feature {result} configuration changed"
+    fields:
+      result: "Feature Name"
+
+  # 5007 = configuration changed (Old Value / New Value hold registry path = value); exclusions appear here.
+  # verified: local-sample
+  - id: defender-5007-config-changed
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 5007}
+    category: security_product
+    subcategory: config
+    severity: low
+    attack: [T1562.001]
+    tags: [av_config_change]
+    summary: "Defender setting changed: {result}"
+    fields:
+      result: "New Value"
+      file_path: "Old Value"
+
+  # verified: local-manifest
+  - id: defender-5013-tamper-blocked
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 5013}
+    category: security_product
+    subcategory: config
+    severity: high
+    attack: [T1562.001]
+    tags: [av_config_change]
+    summary: "Defender tamper protection blocked change {result}"
+    fields:
+      result: "Changed Type"
+      status: Value
+
+  # verified: local-sample
+  - id: defender-1013-history-deleted
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: 1013}
+    category: security_product
+    subcategory: config
+    severity: low
+    tags: [av_config_change]
+    summary: "Defender malware detection history deleted"
+    fields:
+      user: User
+
+  # verified: local-sample
+  - id: defender-1150-1151-health
+    match: {provider: Microsoft-Windows-Windows Defender, event_id: [1150, 1151]}
+    category: security_product
+    subcategory: health
+    severity: info
+    summary: "Defender health report"
+
+  # 3033/3063 (code integrity: image failed signing requirements), 3076 audit, 3077 enforced block, 3089 signature info
+  # verified: local-manifest
+  - id: ci-3033-3063-unsigned-load
+    match: {provider: Microsoft-Windows-CodeIntegrity, event_id: [3033, 3063]}
+    category: security_product
+    subcategory: code_integrity
+    severity: medium
+    tags: [code_integrity]
+    summary: "Code integrity: {image} failed to load {file_path} ({status})"
+    fields:
+      image: ProcessNameBuffer
+      file_path: FileNameBuffer
+      status: Status
+
+  # verified: local-manifest
+  - id: ci-3076-audit-block
+    match: {provider: Microsoft-Windows-CodeIntegrity, event_id: 3076}
+    category: security_product
+    subcategory: code_integrity
+    severity: medium
+    tags: [code_integrity]
+    summary: "App Control audit: {image} loaded {file_path}"
+    fields:
+      image: "Process Name"
+      file_path: "File Name"
+      hash: "SHA256 Hash"
+      status: Status
+
+  # verified: local-manifest
+  - id: ci-3077-enforced-block
+    match: {provider: Microsoft-Windows-CodeIntegrity, event_id: 3077}
+    category: security_product
+    subcategory: code_integrity
+    severity: high
+    tags: [code_integrity]
+    summary: "App Control BLOCKED {image} loading {file_path}"
+    fields:
+      image: "Process Name"
+      file_path: "File Name"
+      hash: "SHA256 Hash"
+      status: Status
+
+  # verified: local-manifest
+  - id: ci-3089-signature-info
+    match: {provider: Microsoft-Windows-CodeIntegrity, event_id: 3089}
+    category: security_product
+    subcategory: code_integrity
+    severity: info
+    tags: [code_integrity]
+    summary: "Code integrity signature info {hash} ({status})"
+    fields:
+      hash: Hash
+      status: VerificationError
+
+  # Security-Mitigations/KernelMode: kernel-mode exploit mitigation audit/enforce events.
+  # 3 = child process creation (has Child* fields); the rest share the base fields.
+  # verified: local-sample
+  - id: mitigations-3-child-process
+    match: {provider: Microsoft-Windows-Security-Mitigations, event_id: 3}
+    category: security_product
+    subcategory: exploit_mitigation
+    severity: low
+    summary: "Mitigation event: {parent_image} -> {image}"
+    fields:
+      parent_image: ProcessPath
+      image: ChildImagePathName
+      cmdline: ChildCommandLine
+      pid_data: CallingProcessId
+
+  # verified: local-sample
+  - id: mitigations-1-2-10-36-process
+    match: {provider: Microsoft-Windows-Security-Mitigations, event_id: [1, 2, 10, 36]}
+    category: security_product
+    subcategory: exploit_mitigation
+    severity: low
+    summary: "Mitigation event in {image}"
+    fields:
+      image: ProcessPath
+      cmdline: ProcessCommandLine
+      pid_data: CallingProcessId
+
+  # ======================================================================================
+  # SCRIPTING
+  # ======================================================================================
+  # Windows PowerShell classic log: _1 new state, _2 previous state, _3 detail block (tab-separated
+  # "Key=Value" lines incl. HostApplication=... ); 800: _1 command line, _3 CommandInvocation detail.
+  # verified: local-sample
+  - id: winps-400-engine-start
+    match: {provider: PowerShell, channel: Windows PowerShell, event_id: 400}
+    category: scripting
+    subcategory: engine
+    severity: info
+    tags: [ps_engine_start]
+    summary: "PowerShell engine started (state {status})"
+    fields:
+      status: _1
+      cmdline: _3
+
+  # verified: local-sample
+  - id: winps-403-engine-stop
+    match: {provider: PowerShell, channel: Windows PowerShell, event_id: 403}
+    category: scripting
+    subcategory: engine
+    severity: info
+    summary: "PowerShell engine stopped (state {status})"
+    fields:
+      status: _1
+      cmdline: _3
+
+  # verified: local-sample
+  - id: winps-600-provider-lifecycle
+    match: {provider: PowerShell, channel: Windows PowerShell, event_id: 600}
+    category: scripting
+    subcategory: provider
+    severity: info
+    summary: "PowerShell provider {app} {status}"
+    fields:
+      app: _1
+      status: _2
+      cmdline: _3
+
+  # verified: local-sample
+  - id: winps-800-pipeline
+    match: {provider: PowerShell, channel: Windows PowerShell, event_id: 800}
+    category: scripting
+    subcategory: pipeline
+    severity: info
+    tags: [ps_pipeline]
+    summary: "PowerShell pipeline execution"
+    fields:
+      script_text: _1
+      cmdline: _3
+
+  # verified: local-sample
+  - id: ps-4103-module-logging
+    match: {provider: Microsoft-Windows-PowerShell, channel: Microsoft-Windows-PowerShell/Operational, event_id: 4103}
+    category: scripting
+    subcategory: module_logging
+    severity: info
+    tags: [ps_pipeline]
+    summary: "PowerShell pipeline execution details"
+    fields:
+      script_text: Payload
+
+  # verified: local-sample
+  - id: ps-4104-script-block
+    match: {provider: Microsoft-Windows-PowerShell, channel: Microsoft-Windows-PowerShell/Operational, event_id: 4104}
+    category: scripting
+    subcategory: script_block
+    severity: info
+    attack: [T1059.001]
+    tags: [script_block]
+    summary: "Script block {file_path} ({result})"
+    fields:
+      script_text: ScriptBlockText
+      file_path: Path
+      result: ScriptBlockId
+
+  # verified: local-sample
+  - id: ps-40961-40962-console
+    match: {provider: Microsoft-Windows-PowerShell, channel: Microsoft-Windows-PowerShell/Operational, event_id: [40961, 40962]}
+    category: scripting
+    subcategory: engine
+    severity: info
+    tags: [ps_engine_start]
+    summary: "PowerShell console starting/ready"
+
+  # verified: local-sample
+  - id: ps-53504-ipc-listener
+    match: {provider: Microsoft-Windows-PowerShell, channel: Microsoft-Windows-PowerShell/Operational, event_id: 53504}
+    category: scripting
+    subcategory: engine
+    severity: info
+    tags: [ps_engine_start]
+    summary: "PowerShell IPC listener started (pid {pid_data})"
+    fields:
+      pid_data: param1
+      result: param2
+
+  # verified: local-sample
+  - id: pscore-4100-4103-pipeline
+    match: {provider: PowerShellCore, channel: PowerShellCore/Operational, event_id: [4100, 4103]}
+    category: scripting
+    subcategory: module_logging
+    severity: info
+    tags: [ps_pipeline]
+    summary: "PowerShell 7 pipeline execution details"
+    fields:
+      script_text: Payload
+
+  # verified: local-sample
+  - id: pscore-4104-script-block
+    match: {provider: PowerShellCore, channel: PowerShellCore/Operational, event_id: 4104}
+    category: scripting
+    subcategory: script_block
+    severity: info
+    attack: [T1059.001]
+    tags: [script_block]
+    summary: "PowerShell 7 script block {file_path} ({result})"
+    fields:
+      script_text: ScriptBlockText
+      file_path: Path
+      result: ScriptBlockId
+
+  # verified: local-sample
+  - id: pscore-40961-40962-53504-engine
+    match: {provider: PowerShellCore, channel: PowerShellCore/Operational, event_id: [40961, 40962, 53504]}
+    category: scripting
+    subcategory: engine
+    severity: info
+    tags: [ps_engine_start]
+    summary: "PowerShell 7 engine start"
+
+  # ======================================================================================
+  # SOFTWARE
+  # ======================================================================================
+  # MsiInstaller structured events: _1 product, _2 version, _3 language, _4 status (0 = success), _5 manufacturer.
+  # 11707/11724 are the text twins of 1033/1034 and carry the product only inside _1 text; not tagged to avoid double counting.
+  # verified: local-sample
+  - id: msi-1033-install-complete
+    match: {provider: MsiInstaller, channel: Application, event_id: 1033}
+    category: software
+    subcategory: msi
+    severity: info
+    tags: [install]
+    summary: "MSI installed {app} {result} (status {status})"
+    fields:
+      app: _1
+      result: _2
+      status: _4
+      user: "@user_sid"
+
+  # verified: local-sample
+  - id: msi-1034-remove-complete
+    match: {provider: MsiInstaller, channel: Application, event_id: 1034}
+    category: software
+    subcategory: msi
+    severity: info
+    tags: [uninstall]
+    summary: "MSI removed {app} {result} (status {status})"
+    fields:
+      app: _1
+      result: _2
+      status: _4
+      user: "@user_sid"
+
+  # verified: local-sample
+  - id: msi-11707-11724-text-result
+    match: {provider: MsiInstaller, channel: Application, event_id: [11707, 11724]}
+    category: software
+    subcategory: msi
+    severity: info
+    summary: "MSI operation completed"
+    fields:
+      user: "@user_sid"
+
+  # 1035 = product reconfigured, 1036/1022 = patch applied (1036: _1 product _2 version; 1022: _1 product _2 patch)
+  # verified: local-sample
+  - id: msi-1022-1036-update
+    match: {provider: MsiInstaller, channel: Application, event_id: [1022, 1036]}
+    category: software
+    subcategory: msi
+    severity: info
+    tags: [update_install]
+    summary: "MSI update for {app}"
+    fields:
+      app: _1
+      user: "@user_sid"
+
+  # 1040/1042: Windows Installer transaction begin/end (_1 package path, _2 pid)
+  # verified: local-sample
+  - id: msi-1040-1042-transaction
+    match: {provider: MsiInstaller, channel: Application, event_id: [1040, 1042]}
+    category: software
+    subcategory: msi
+    severity: info
+    summary: "Windows Installer transaction for {file_path}"
+    fields:
+      file_path: _1
+      pid_data: _2
+
+  # AppX deployment (AppXDeploymentServer/Operational). 400 operation finished, 404 failed, 603 started.
+  # verified: local-sample
+  - id: appx-400-deployment-done
+    match: {provider: Microsoft-Windows-AppXDeployment-Server, channel: Microsoft-Windows-AppXDeploymentServer/Operational, event_id: 400}
+    category: software
+    subcategory: appx
+    severity: info
+    summary: "AppX deployment op {result} done for {app}"
+    fields:
+      app: PackageFullName
+      result: DeploymentOperation
+      image: CallingProcess
+
+  # verified: local-sample
+  - id: appx-404-deployment-failed
+    match: {provider: Microsoft-Windows-AppXDeployment-Server, channel: Microsoft-Windows-AppXDeploymentServer/Operational, event_id: 404}
+    category: software
+    subcategory: appx
+    severity: low
+    summary: "AppX deployment failed for {app} ({status})"
+    fields:
+      app: PackageFullName
+      status: ErrorCode
+      image: CallingProcess
+
+  # verified: local-sample
+  - id: appx-603-deployment-started
+    match: {provider: Microsoft-Windows-AppXDeployment-Server, channel: Microsoft-Windows-AppXDeploymentServer/Operational, event_id: 603}
+    category: software
+    subcategory: appx
+    severity: info
+    summary: "AppX deployment started ({app})"
+    fields:
+      app: Path
+      image: CallingProcess
+
+  # WindowsUpdateClient (System log): 19 installed, 20 failed, 43 install started, 44 download started
+  # verified: local-sample
+  - id: wu-19-update-installed
+    match: {provider: Microsoft-Windows-WindowsUpdateClient, channel: System, event_id: 19}
+    category: software
+    subcategory: windows_update
+    severity: info
+    tags: [update_install]
+    summary: "Windows Update installed: {app}"
+    fields:
+      app: updateTitle
+      result: updateGuid
+
+  # verified: local-sample
+  - id: wu-20-update-failed
+    match: {provider: Microsoft-Windows-WindowsUpdateClient, channel: System, event_id: 20}
+    category: software
+    subcategory: windows_update
+    severity: low
+    summary: "Windows Update FAILED: {app} ({status})"
+    fields:
+      app: updateTitle
+      status: errorCode
+      result: updateGuid
+
+  # verified: local-sample
+  - id: wu-43-44-update-progress
+    match: {provider: Microsoft-Windows-WindowsUpdateClient, channel: System, event_id: [43, 44]}
+    category: software
+    subcategory: windows_update
+    severity: info
+    summary: "Windows Update in progress: {app}"
+    fields:
+      app: updateTitle
+      result: updateGuid
+
+  # UserPnp (System log): 20001 driver installed, 20003 driver service added.  Names from provider manifest.
+  # verified: local-manifest
+  - id: userpnp-20001-driver-install
+    match: {provider: Microsoft-Windows-UserPnp, channel: System, event_id: 20001}
+    category: software
+    subcategory: driver
+    severity: low
+    attack: [T1547.006]
+    tags: [driver_install, device_connect]
+    summary: "Driver installed: {app} ({file_path}) for {device}"
+    fields:
+      app: DriverDescription
+      file_path: DriverName
+      device: DeviceInstanceID
+      status: InstallStatus
+      result: DriverVersion
+
+  # verified: local-manifest
+  - id: userpnp-20003-driver-service
+    match: {provider: Microsoft-Windows-UserPnp, channel: System, event_id: 20003}
+    category: software
+    subcategory: driver
+    severity: low
+    attack: [T1543.003]
+    tags: [driver_install]
+    summary: "Driver service added: {service} ({file_path}) for {device}"
+    fields:
+      service: ServiceName
+      file_path: DriverFileName
+      device: DeviceInstanceID
+      status: AddServiceStatus
+
+  # ======================================================================================
+  # DEVICE
+  # ======================================================================================
+  # Kernel-PnP/Configuration: 400 driver configured, 410 started, 411 start failed, 420 failed (problem), 430 needs install.
+  # verified: local-sample
+  - id: kpnp-400-device-configured
+    match: {provider: Microsoft-Windows-Kernel-PnP, channel: Microsoft-Windows-Kernel-PnP/Configuration, event_id: 400}
+    category: device
+    subcategory: pnp
+    severity: info
+    summary: "Device {device} configured with {file_path}"
+    fields:
+      device: DeviceInstanceId
+      file_path: DriverName
+      status: Status
+      result: DriverVersion
+
+  # verified: local-sample
+  - id: kpnp-410-device-started
+    match: {provider: Microsoft-Windows-Kernel-PnP, channel: Microsoft-Windows-Kernel-PnP/Configuration, event_id: 410}
+    category: device
+    subcategory: pnp
+    severity: info
+    tags: [device_connect]
+    summary: "Device {device} started ({service})"
+    fields:
+      device: DeviceInstanceId
+      file_path: DriverName
+      service: ServiceName
+      status: Status
+
+  # verified: local-sample
+  - id: kpnp-411-420-device-failed
+    match: {provider: Microsoft-Windows-Kernel-PnP, channel: Microsoft-Windows-Kernel-PnP/Configuration, event_id: [411, 420]}
+    category: device
+    subcategory: pnp
+    severity: low
+    summary: "Device {device} failed to start (problem {result}, status {status})"
+    fields:
+      device: DeviceInstanceId
+      file_path: DriverName
+      result: Problem
+      status: Status
+
+  # verified: local-sample
+  - id: kpnp-430-device-needs-install
+    match: {provider: Microsoft-Windows-Kernel-PnP, channel: Microsoft-Windows-Kernel-PnP/Configuration, event_id: 430}
+    category: device
+    subcategory: pnp
+    severity: info
+    summary: "Device {device} requires further installation"
+    fields:
+      device: DeviceInstanceId
+
+  # System log: driver failed to load for device (Status = NTSTATUS, FailureName = driver object)
+  # verified: local-sample
+  - id: kpnp-219-driver-load-failed
+    match: {provider: Microsoft-Windows-Kernel-PnP, channel: System, event_id: 219}
+    category: device
+    subcategory: pnp
+    severity: low
+    summary: "Driver {file_path} failed to load for {device} ({status})"
+    fields:
+      device: DriverName
+      file_path: FailureName
+      status: Status
+
+  # Partition/Diagnostic 1006: one per disk at boot/arrival; BusType 7 = USB.
+  # verified: local-sample
+  - id: partition-1006-usb-disk
+    match: {provider: Microsoft-Windows-Partition, channel: Microsoft-Windows-Partition/Diagnostic, event_id: 1006, when: {BusType: ["7"]}}
+    category: device
+    subcategory: storage
+    severity: low
+    attack: [T1052.001]
+    tags: [device_connect]
+    summary: "USB disk {device} connected"
+    fields:
+      device: Model
+      result: BusType
+
+  # verified: local-sample
+  - id: partition-1006-disk
+    match: {provider: Microsoft-Windows-Partition, channel: Microsoft-Windows-Partition/Diagnostic, event_id: 1006}
+    category: device
+    subcategory: storage
+    severity: info
+    summary: "Disk {device} (bus {result}) present"
+    fields:
+      device: Model
+      result: BusType
+
+  # DriverFrameworks-UserMode (disabled by default); semantics from docs: 2003 UMDF host/device start,
+  # 2100/2101/2102/2105/2106 PnP/power operations on the device.
+  # verified: local-manifest
+  - id: umdf-2003-device-start
+    match: {provider: Microsoft-Windows-DriverFrameworks-UserMode, event_id: 2003}
+    category: device
+    subcategory: umdf
+    severity: info
+    tags: [device_connect]
+    summary: "UMDF device {device} loaded"
+    fields:
+      device: InstanceId
+
+  # verified: local-manifest
+  - id: umdf-2100-2101-2102-2105-2106-device-op
+    match: {provider: Microsoft-Windows-DriverFrameworks-UserMode, event_id: [2100, 2101, 2102, 2105, 2106]}
+    category: device
+    subcategory: umdf
+    severity: info
+    summary: "UMDF device {device} operation (status {status})"
+    fields:
+      device: InstanceId
+      status: Status
+
+  # ======================================================================================
+  # SYSTEM
+  # ======================================================================================
+  # EventLog 6005 service started (= boot), 6006 service stopped (= clean shutdown), 6008 unexpected shutdown.
+  # verified: local-sample
+  - id: eventlog-6005-started
+    match: {provider: EventLog, channel: System, event_id: 6005}
+    category: system
+    subcategory: boot
+    severity: info
+    tags: [boot]
+    summary: "Event log service started (boot)"
+
+  # verified: local-sample
+  - id: eventlog-6006-stopped
+    match: {provider: EventLog, channel: System, event_id: 6006}
+    category: system
+    subcategory: shutdown
+    severity: info
+    tags: [shutdown]
+    summary: "Event log service stopped (shutdown)"
+
+  # verified: local-manifest
+  - id: eventlog-6008-unexpected-shutdown
+    match: {provider: EventLog, channel: System, event_id: 6008}
+    category: system
+    subcategory: unexpected_shutdown
+    severity: high
+    tags: [unexpected_shutdown]
+    summary: "Previous shutdown was unexpected"
+
+  # verified: local-sample
+  - id: eventlog-6009-6013-boot-info
+    match: {provider: EventLog, channel: System, event_id: [6009, 6013]}
+    category: system
+    subcategory: boot
+    severity: info
+    summary: "OS boot/uptime information"
+
+  # User32 1074: param1 process, param2 computer, param3 reason, param4 code, param5 action, param6 comment, param7 user
+  # verified: local-sample
+  - id: user32-1074-shutdown-initiated
+    match: {provider: User32, channel: System, event_id: 1074}
+    category: system
+    subcategory: shutdown
+    severity: info
+    tags: [shutdown]
+    summary: "{image} initiated {result} for {user} ({status})"
+    fields:
+      image: param1
+      user: param7
+      result: param5
+      status: param3
+
+  # verified: local-sample
+  - id: user32-1073-shutdown-failed
+    match: {provider: User32, channel: System, event_id: 1073}
+    category: system
+    subcategory: shutdown
+    severity: low
+    summary: "Shutdown request failed for {user}"
+    fields:
+      user: param2
+
+  # verified: local-manifest
+  - id: kpower-41-unexpected-reboot
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 41}
+    category: system
+    subcategory: unexpected_shutdown
+    severity: high
+    tags: [unexpected_shutdown]
+    summary: "System rebooted without clean shutdown (bugcheck code {status})"
+    fields:
+      status: BugcheckCode
+
+  # 42 entering sleep (TargetState 4/5/6 = S3/S4 ...), 107 resumed, 506/507 connected-standby enter/exit, 109 shutdown transition
+  # verified: local-sample
+  - id: kpower-42-sleep
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 42}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [sleep]
+    summary: "System entering sleep (state {status}, reason {result})"
+    fields:
+      status: TargetState
+      result: Reason
+
+  # verified: local-sample
+  - id: kpower-107-resume
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 107}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [wake]
+    summary: "System resumed from sleep (from state {status})"
+    fields:
+      status: WakeFromState
+
+  # verified: local-manifest
+  - id: kpower-506-modern-standby-enter
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 506}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [sleep]
+    summary: "Entering connected standby (reason {result})"
+    fields:
+      result: Reason
+
+  # verified: local-manifest
+  - id: kpower-507-modern-standby-exit
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 507}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [wake]
+    summary: "Exiting connected standby (reason {result})"
+    fields:
+      result: Reason
+
+  # verified: local-sample
+  - id: kpower-109-shutdown-transition
+    match: {provider: Microsoft-Windows-Kernel-Power, channel: System, event_id: 109}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [shutdown]
+    summary: "Kernel power shutdown transition (reason {result})"
+    fields:
+      result: ShutdownReason
+      status: ShutdownActionType
+
+  # Kernel-General: 12 OS started (boot), 13 OS shutdown, 1 system time changed
+  # verified: local-sample
+  - id: kgeneral-12-os-start
+    match: {provider: Microsoft-Windows-Kernel-General, channel: System, event_id: 12}
+    category: system
+    subcategory: boot
+    severity: info
+    tags: [boot]
+    summary: "Operating system started (build {result})"
+    fields:
+      result: BuildVersion
+
+  # verified: local-sample
+  - id: kgeneral-13-os-shutdown
+    match: {provider: Microsoft-Windows-Kernel-General, channel: System, event_id: 13}
+    category: system
+    subcategory: shutdown
+    severity: info
+    tags: [shutdown]
+    summary: "Operating system shutting down"
+
+  # verified: local-sample
+  - id: kgeneral-1-time-change
+    match: {provider: Microsoft-Windows-Kernel-General, channel: System, event_id: 1}
+    category: integrity
+    subcategory: time_change
+    severity: info
+    attack: [T1070.006]
+    tags: [time_change]
+    summary: "System time changed by {image} (delta {result} ms)"
+    fields:
+      image: ProcessName
+      pid_data: ProcessID
+      result: TimeDeltaInMs
+      status: Reason
+
+  # verified: local-sample
+  - id: powertroubleshooter-1-wake
+    match: {provider: Microsoft-Windows-Power-Troubleshooter, channel: System, event_id: 1}
+    category: system
+    subcategory: power
+    severity: info
+    tags: [wake]
+    summary: "System woke from sleep (source {result})"
+    fields:
+      result: WakeSourceText
+      status: WakeSourceType
+
+  # ======================================================================================
+  # HEALTH
+  # ======================================================================================
+  # verified: local-sample
+  - id: apperror-1000-app-crash
+    match: {provider: Application Error, channel: Application, event_id: 1000}
+    category: health
+    subcategory: crash
+    severity: medium
+    tags: [app_crash]
+    summary: "{app} crashed in {file_path} (exception {result})"
+    fields:
+      app: AppName
+      image: AppPath
+      file_path: ModulePath
+      result: ExceptionCode
+      pid_data: ProcessId
+
+  # verified: local-manifest
+  - id: apphang-1002-app-hang
+    match: {provider: Application Hang, channel: Application, event_id: 1002}
+    category: health
+    subcategory: hang
+    severity: medium
+    tags: [app_hang]
+    summary: "{app} hung ({image})"
+    fields:
+      app: AppName
+      image: ExeFileName
+      pid_data: ProcessId
+
+  # WER 1001: P1 = application name for app crashes; EventName = bucket kind (APPCRASH, CLR20r3, ...)
+  # verified: local-sample
+  - id: wer-1001-report
+    match: {provider: Windows Error Reporting, channel: Application, event_id: 1001}
+    category: health
+    subcategory: wer_report
+    severity: low
+    summary: "WER report {result} for {app}"
+    fields:
+      app: P1
+      result: EventName
+      file_path: AttachedFiles
+
+  # verified: local-sample
+  - id: dotnet-1026-unhandled-exception
+    match: {provider: .NET Runtime, channel: Application, event_id: 1026}
+    category: health
+    subcategory: crash
+    severity: medium
+    tags: [app_crash]
+    summary: ".NET unhandled exception"
+
+  # BugCheck: param1 = bugcheck code and parameters, param2 = dump path, param3 = report id
+  # verified: local-manifest
+  - id: wer-syserr-1001-bugcheck
+    match: {provider: Microsoft-Windows-WER-SystemErrorReporting, channel: System, event_id: 1001}
+    category: health
+    subcategory: bugcheck
+    severity: high
+    tags: [bugcheck]
+    summary: "Bugcheck {result}, dump {file_path}"
+    fields:
+      result: param1
+      file_path: param2
+
+  # WHEA 17 corrected PCIe, 18 fatal machine check, 19 corrected machine check, 47 corrected memory error
+  # verified: local-manifest
+  - id: whea-17-18-19-47-hw-error
+    match: {provider: Microsoft-Windows-WHEA-Logger, channel: System, event_id: [17, 18, 19, 47]}
+    category: health
+    subcategory: whea
+    severity: medium
+    tags: [hw_error]
+    summary: "Hardware error (WHEA event, source {result})"
+    fields:
+      result: ErrorSource
+
+  # Classic disk/IoLogMsg events: _n corresponds to %n of the message (7 bad block, 11 controller error,
+  # 51 paging error, 153 IO retried, 157 surprise removal). Index mapping not sampled locally.
+  # verified: UNVERIFIED
+  - id: disk-7-11-51-error
+    match: {provider: disk, channel: System, event_id: [7, 11, 51]}
+    category: health
+    subcategory: disk
+    severity: high
+    tags: [disk_error]
+    summary: "Disk error on {device}"
+    fields:
+      device: _1
+
+  # verified: UNVERIFIED
+  - id: disk-153-io-retried
+    match: {provider: disk, channel: System, event_id: 153}
+    category: health
+    subcategory: disk
+    severity: medium
+    tags: [disk_error]
+    summary: "Disk IO retried (disk {device}, LBA {result})"
+    fields:
+      device: _3
+      result: _2
+
+  # verified: UNVERIFIED
+  - id: disk-157-surprise-removal
+    match: {provider: disk, channel: System, event_id: 157}
+    category: health
+    subcategory: disk
+    severity: medium
+    tags: [disk_error, device_disconnect]
+    summary: "Disk {device} surprise removed"
+    fields:
+      device: _2
+
+  # Ntfs 55: file system corruption on volume (%1); Ntfs(manifest) 137: TxF resource manager could not start
+  # verified: local-manifest
+  - id: ntfs-55-corruption
+    match: {provider: Ntfs, channel: System, event_id: 55}
+    category: health
+    subcategory: ntfs
+    severity: high
+    tags: [disk_error]
+    summary: "NTFS corruption on {device}"
+    fields:
+      device: DriveName
+      result: CorruptionState
+
+  # verified: local-manifest
+  - id: ntfs-98-volume-health
+    match: {provider: Microsoft-Windows-Ntfs, channel: System, event_id: 98}
+    category: health
+    subcategory: ntfs
+    severity: info
+    summary: "NTFS volume {device} health check (state {result})"
+    fields:
+      device: DriveName
+      result: CorruptionActionState
+
+  # verified: UNVERIFIED
+  - id: ntfs-137-txf-start-failed
+    match: {provider: Microsoft-Windows-Ntfs, channel: System, event_id: 137}
+    category: health
+    subcategory: ntfs
+    severity: medium
+    tags: [disk_error]
+    summary: "NTFS transaction resource manager could not start"
+
+  # verified: local-manifest
+  - id: volmgr-46-161-dump-failed
+    match: {provider: volmgr, channel: System, event_id: [46, 161]}
+    category: health
+    subcategory: disk
+    severity: medium
+    summary: "Crash dump initialization/creation failed"
+
+  # ======================================================================================
+  # INTEGRITY
+  # ======================================================================================
+  # Security 1102 is UserData/LogFileCleared: children become SubjectUserName etc. (provider is Eventlog, not Security-Auditing)
+  # verified: local-manifest
+  - id: sec-1102-audit-log-cleared
+    match: {provider: Microsoft-Windows-Eventlog, channel: Security, event_id: 1102}
+    category: integrity
+    subcategory: log_cleared
+    severity: high
+    attack: [T1070.001]
+    tags: [log_cleared]
+    summary: "Security log cleared by {user_domain}\\{user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+
+  # System/Application 104: UserData/LogFileCleared with Channel (cleared log) and BackupPath
+  # verified: local-manifest
+  - id: eventlog-104-log-cleared
+    match: {provider: Microsoft-Windows-Eventlog, event_id: 104}
+    category: integrity
+    subcategory: log_cleared
+    severity: high
+    attack: [T1070.001]
+    tags: [log_cleared]
+    summary: "Event log {app} cleared by {user_domain}\\{user}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      app: Channel
+      file_path: BackupPath
+
+  # verified: local-manifest
+  - id: eventlog-1100-service-shutdown
+    match: {provider: Microsoft-Windows-Eventlog, event_id: 1100}
+    category: integrity
+    subcategory: eventlog_stopped
+    severity: high
+    attack: [T1562.002]
+    tags: [eventlog_stopped]
+    summary: "Event logging service shut down"
+
+  # verified: docs
+  - id: sec-4719-audit-policy-changed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4719}
+    category: integrity
+    subcategory: audit_policy
+    severity: high
+    attack: [T1562.002]
+    tags: [audit_policy_change]
+    summary: "Audit policy changed by {user}: {result}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      result: AuditPolicyChanges
+      status: SubcategoryGuid
+
+  # Windows servicing (TiWorker.exe, DismHost.exe) rewrites file SACLs in bulk: thousands per update.
+  # verified: local-sample
+  - id: sec-4907-object-audit-settings-changed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4907}
+    category: integrity
+    subcategory: object_audit_settings
+    severity: info
+    summary: "Audit settings changed on {file_path} by {image}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      image: ProcessName
+      pid_data: ProcessId
+      file_path: ObjectName
+
+  # ReadOperation %%8100 = Enumerate Credentials, %%8099 = Read Credential (checked against rendered
+  # messages). Very frequent: apps enumerate their own saved credentials constantly.
+  # verified: local-sample
+  - id: sec-5379-credential-manager-read
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 5379}
+    category: auth
+    subcategory: credential_read
+    severity: info
+    attack: [T1555.004]
+    summary: "Credential Manager read by {user}: {query} ({result} returned)"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      query: TargetName
+      result: CountOfCredentialsReturned
+      status: ReturnCode
+      pid_data: ClientProcessId
+
+  # verified: docs
+  - id: sec-4616-time-changed
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4616}
+    category: integrity
+    subcategory: time_change
+    severity: low
+    attack: [T1070.006]
+    tags: [time_change]
+    summary: "System time changed by {user} via {image} to {result}"
+    fields:
+      user: SubjectUserName
+      user_domain: SubjectDomainName
+      logon_id: SubjectLogonId
+      image: ProcessName
+      pid_data: ProcessId
+      result: NewTime
+
+  # verified: docs
+  - id: sec-4608-system-startup
+    match: {provider: Microsoft-Windows-Security-Auditing, channel: Security, event_id: 4608}
+    category: system
+    subcategory: boot
+    severity: info
+    tags: [boot]
+    summary: "Windows is starting up (audit)"
+
+providers:
+  # --- auth ---
+  - match: {provider: Microsoft-Windows-Security-Auditing}
+    category: auth
+    subcategory: audit
+    severity: info
+  - match: {provider: Microsoft-Windows-TerminalServices-LocalSessionManager}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-TerminalServices-RemoteConnectionManager}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-RemoteDesktopServices-RdpCoreTS}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-TerminalServices-ClientActiveXCore}
+    category: network
+    subcategory: remote_access
+    severity: info
+  - match: {channel: Microsoft-Windows-TerminalServices-RDPClient/Operational}
+    category: network
+    subcategory: remote_access
+    severity: info
+  - match: {provider: Microsoft-Windows-TerminalServices-Gateway}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-User Profiles Service}
+    category: auth
+    subcategory: profile
+    severity: info
+  - match: {provider: Microsoft-Windows-Winlogon}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-AAD}
+    category: auth
+    subcategory: cloud_auth
+    severity: info
+  - match: {provider: Microsoft-Windows-WebAuthN}
+    category: auth
+    subcategory: webauthn
+    severity: info
+  - match: {provider: Microsoft-Windows-HelloForBusiness}
+    category: auth
+    subcategory: hello
+    severity: info
+  - match: {provider: Microsoft-Windows-Biometrics}
+    category: auth
+    subcategory: hello
+    severity: info
+  - match: {provider: Microsoft-Windows-NTLM}
+    category: auth
+    subcategory: ntlm
+    severity: info
+  - match: {provider: Microsoft-Windows-Shell-AuthUI}
+    category: auth
+    subcategory: session
+    severity: info
+  - match: {provider: Microsoft-Windows-User Device Registration}
+    category: auth
+    subcategory: cloud_auth
+    severity: info
+  # --- process ---
+  - match: {provider: Microsoft-Windows-Sysmon}
+    category: process
+    subcategory: sysmon
+    severity: info
+  - match: {provider: Microsoft-Windows-Application-Experience}
+    category: process
+    subcategory: compat
+    severity: info
+  - match: {provider: Microsoft-Windows-Program-Compatibility-Assistant}
+    category: process
+    subcategory: compat_assistant
+    severity: info
+  # --- service ---
+  - match: {provider: Service Control Manager}
+    category: service
+    subcategory: scm
+    severity: info
+  # --- persistence ---
+  - match: {channel: Microsoft-Windows-TaskScheduler/Operational}
+    category: persistence
+    subcategory: scheduled_task
+    severity: info
+  - match: {provider: Microsoft-Windows-WMI-Activity}
+    category: persistence
+    subcategory: wmi
+    severity: info
+  # --- network ---
+  - match: {provider: Microsoft-Windows-DNS-Client}
+    category: network
+    subcategory: dns
+    severity: info
+  - match: {provider: Microsoft-Windows-Bits-Client}
+    category: network
+    subcategory: egress
+    severity: info
+  - match: {provider: Microsoft-Windows-WinRM}
+    category: network
+    subcategory: remote_access
+    severity: info
+  - match: {provider: Microsoft-Windows-RemoteAssistance}
+    category: network
+    subcategory: remote_access
+    severity: info
+  - match: {provider: Microsoft-Windows-WLAN-AutoConfig}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-Wired-AutoConfig}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-NetworkProfile}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-Dhcp-Client}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-DHCPv6-Client}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-NCSI}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {provider: Microsoft-Windows-Wcmsvc}
+    category: network
+    subcategory: context
+    severity: info
+  - match: {channel: "Cisco Secure Client - AnyConnect VPN"}
+    category: network
+    subcategory: vpn
+    severity: info
+  - match: {channel: "Cisco Secure Client - ISE Posture"}
+    category: network
+    subcategory: vpn_posture
+    severity: info
+  - match: {channel: "Cisco Secure Client"}
+    category: network
+    subcategory: vpn
+    severity: info
+  - match: {provider: csc_vpnagent}
+    category: network
+    subcategory: vpn
+    severity: info
+  - match: {provider: csc_iseagent}
+    category: network
+    subcategory: vpn_posture
+    severity: info
+  - match: {provider: csc_iseposture}
+    category: network
+    subcategory: vpn_posture
+    severity: info
+  - match: {provider: csc_vpndownloader}
+    category: network
+    subcategory: vpn
+    severity: info
+  # --- firewall ---
+  - match: {provider: Microsoft-Windows-Windows Firewall With Advanced Security}
+    category: firewall
+    subcategory: config
+    severity: info
+  # --- security_product ---
+  - match: {provider: Microsoft-Windows-Windows Defender}
+    category: security_product
+    subcategory: defender
+    severity: info
+  - match: {provider: Microsoft-Windows-CodeIntegrity}
+    category: security_product
+    subcategory: code_integrity
+    severity: info
+  - match: {provider: Microsoft-Windows-Security-Mitigations}
+    category: security_product
+    subcategory: exploit_mitigation
+    severity: info
+  - match: {provider: SecurityCenter}
+    category: security_product
+    subcategory: security_center
+    severity: info
+  # --- scripting ---
+  - match: {provider: Microsoft-Windows-PowerShell}
+    category: scripting
+    subcategory: powershell
+    severity: info
+  - match: {provider: PowerShellCore}
+    category: scripting
+    subcategory: powershell
+    severity: info
+  - match: {provider: PowerShell}
+    category: scripting
+    subcategory: powershell
+    severity: info
+  # --- software ---
+  - match: {provider: MsiInstaller}
+    category: software
+    subcategory: msi
+    severity: info
+  - match: {provider: Microsoft-Windows-AppXDeployment-Server}
+    category: software
+    subcategory: appx
+    severity: info
+  - match: {provider: Microsoft-Windows-AppXDeployment}
+    category: software
+    subcategory: appx
+    severity: info
+  - match: {provider: Microsoft-Windows-AppxPackagingOM}
+    category: software
+    subcategory: appx
+    severity: info
+  - match: {provider: Microsoft-Windows-AppReadiness}
+    category: software
+    subcategory: appx
+    severity: info
+  - match: {provider: Microsoft-Windows-AppXDeployment-Server-UndockedDeh}
+    category: software
+    subcategory: appx
+    severity: info
+  - match: {channel: Microsoft-Windows-Store/Operational}
+    category: software
+    subcategory: store
+    severity: info
+  - match: {provider: Microsoft-Windows-Store}
+    category: software
+    subcategory: store
+    severity: info
+  - match: {provider: Microsoft-Windows-Install-Agent}
+    category: software
+    subcategory: store
+    severity: info
+  - match: {provider: Microsoft-Windows-WindowsUpdateClient}
+    category: software
+    subcategory: windows_update
+    severity: info
+  - match: {provider: Microsoft-Windows-Servicing}
+    category: software
+    subcategory: servicing
+    severity: info
+  # --- device ---
+  - match: {provider: Microsoft-Windows-Kernel-PnP}
+    category: device
+    subcategory: pnp
+    severity: info
+  - match: {provider: Microsoft-Windows-UserPnp}
+    category: device
+    subcategory: driver
+    severity: info
+  - match: {provider: Microsoft-Windows-DriverFrameworks-UserMode}
+    category: device
+    subcategory: umdf
+    severity: info
+  - match: {provider: Microsoft-Windows-Partition}
+    category: device
+    subcategory: storage
+    severity: info
+  - match: {provider: Microsoft-Windows-DeviceSetupManager}
+    category: device
+    subcategory: setup
+    severity: info
+  # --- system ---
+  - match: {provider: Microsoft-Windows-Kernel-Power}
+    category: system
+    subcategory: power
+    severity: info
+  - match: {provider: Microsoft-Windows-Kernel-General}
+    category: system
+    subcategory: kernel
+    severity: info
+  - match: {provider: Microsoft-Windows-Kernel-Boot}
+    category: system
+    subcategory: boot
+    severity: info
+  - match: {provider: Microsoft-Windows-Time-Service}
+    category: system
+    subcategory: time
+    severity: info
+  - match: {provider: Microsoft-Windows-Power-Troubleshooter}
+    category: system
+    subcategory: power
+    severity: info
+  - match: {provider: EventLog}
+    category: system
+    subcategory: eventlog
+    severity: info
+  - match: {provider: User32}
+    category: system
+    subcategory: shutdown
+    severity: info
+  # --- health ---
+  - match: {provider: Application Error}
+    category: health
+    subcategory: crash
+    severity: info
+  - match: {provider: Application Hang}
+    category: health
+    subcategory: hang
+    severity: info
+  - match: {provider: Windows Error Reporting}
+    category: health
+    subcategory: wer_report
+    severity: info
+  - match: {provider: .NET Runtime}
+    category: health
+    subcategory: dotnet
+    severity: info
+  - match: {provider: Microsoft-Windows-WER-SystemErrorReporting}
+    category: health
+    subcategory: bugcheck
+    severity: info
+  - match: {provider: Microsoft-Windows-WHEA-Logger}
+    category: health
+    subcategory: whea
+    severity: info
+  - match: {provider: Microsoft-Windows-Kernel-WHEA}
+    category: health
+    subcategory: whea
+    severity: info
+  - match: {provider: disk}
+    category: health
+    subcategory: disk
+    severity: info
+  - match: {provider: volmgr}
+    category: health
+    subcategory: disk
+    severity: info
+  - match: {provider: Ntfs}
+    category: health
+    subcategory: ntfs
+    severity: info
+  - match: {provider: Microsoft-Windows-Ntfs}
+    category: health
+    subcategory: ntfs
+    severity: info
+  - match: {provider: Volsnap}
+    category: health
+    subcategory: disk
+    severity: info
+  - match: {provider: Microsoft-Windows-Kernel-Dump}
+    category: health
+    subcategory: bugcheck
+    severity: info
+  - match: {provider: Microsoft-Windows-Resource-Exhaustion-Detector}
+    category: health
+    subcategory: resource
+    severity: info
+  # --- integrity ---
+  - match: {provider: Microsoft-Windows-Eventlog}
+    category: integrity
+    subcategory: eventlog
+    severity: info

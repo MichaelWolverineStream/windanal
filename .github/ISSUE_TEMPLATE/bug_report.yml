@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a bug in the collector, analyzer, detections, or dashboard
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Never attach raw `output/` folders, `.evtx` files, `SRUDB.dat`, or `dashboard_data.json`.
+        Collected data contains command lines, script blocks, usernames, hostnames, and IP addresses.
+        Use synthetic fixtures or redacted minimal snippets instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Collector (PowerShell)
+        - Telemetry script (Enable-WindanalTelemetry.ps1)
+        - Analyzer / Detection engine (Python)
+        - Dashboard (HTML/JS)
+        - Schema / Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Commands run and minimal redacted input or synthetic reproduction steps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS / Windows build:
+        - PowerShell version (5.1 or 7.x):
+        - Python version:
+        - Browser (if dashboard issue):
+        - Elevated collection? (yes/no):
+    validations:
+      required: true

@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://windanal.local/schema/collection.schema.json",
+  "title": "windanal collection (collector output)",
+  "description": "Validate manifest.json against #/$defs/manifest, each events/*.jsonl line against #/$defs/event, each snapshot/*.json against #/$defs/snapshot. See docs/data-schema.md.",
+  "$defs": {
+    "ts_utc": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"},
+    "ts_local": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?[+-]\\d{2}:\\d{2}$"},
+    "ts_utc_or_null": {"anyOf": [{"$ref": "#/$defs/ts_utc"}, {"type": "null"}]},
+    "str_or_null": {"type": ["string", "null"]},
+    "int_or_null": {"type": ["integer", "null"]},
+    "bool_or_null": {"type": ["boolean", "null"]},
+
+    "manifest": {
+      "type": "object",
+      "required": ["schema_version", "collector", "host", "timezone", "collected_utc", "window", "mode",
+                   "options", "channels", "telemetry", "snapshots", "errors", "duration_seconds"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "collector": {
+          "type": "object",
+          "required": ["name", "version", "ps_version", "ps_edition"],
+          "properties": {
+            "name": {"const": "windanal-collector"},
+            "version": {"type": "string"},
+            "ps_version": {"type": "string"},
+            "ps_edition": {"type": "string"}
+          }
+        },
+        "host": {
+          "type": "object",
+          "required": ["name", "fqdn", "os_caption", "os_version", "os_build", "domain", "domain_joined"],
+          "properties": {
+            "name": {"type": "string"},
+            "fqdn": {"$ref": "#/$defs/str_or_null"},
+            "os_caption": {"$ref": "#/$defs/str_or_null"},
+            "os_version": {"$ref": "#/$defs/str_or_null"},
+            "os_build": {"$ref": "#/$defs/str_or_null"},
+            "domain": {"$ref": "#/$defs/str_or_null"},
+            "domain_joined": {"$ref": "#/$defs/bool_or_null"}
+          }
+        },
+        "timezone": {
+          "type": "object",
+          "required": ["id", "display", "base_utc_offset_minutes", "current_utc_offset_minutes", "supports_dst"],
+          "properties": {
+            "id": {"type": "string"},
+            "display": {"$ref": "#/$defs/str_or_null"},
+            "base_utc_offset_minutes": {"type": "integer"},
+            "current_utc_offset_minutes": {"type": "integer"},
+            "supports_dst": {"type": "boolean"}
+          }
+        },
+        "collected_utc": {"$ref": "#/$defs/ts_utc"},
+        "window": {
+          "type": "object",
+          "required": ["start_utc", "end_utc", "days"],
+          "properties": {
+            "start_utc": {"$ref": "#/$defs/ts_utc"},
+            "end_utc": {"$ref": "#/$defs/ts_utc"},
+            "days": {"type": "number", "exclusiveMinimum": 0}
+          }
+        },
+        "mode": {
+          "type": "object",
+          "required": ["elevated", "source", "evtx_paths"],
+          "properties": {
+            "elevated": {"type": "boolean"},
+            "source": {"enum": ["live", "evtx"]},
+            "evtx_paths": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "options": {
+          "type": "object",
+          "required": ["include_message", "max_events_per_channel", "skip_snapshots", "include_ps_history"],
+          "properties": {
+            "include_message": {"type": "boolean"},
+            "max_events_per_channel": {"$ref": "#/$defs/int_or_null"},
+            "skip_snapshots": {"type": "boolean"},
+            "include_ps_history": {"type": "boolean"}
+          }
+        },
+        "channels": {"type": "array", "items": {"$ref": "#/$defs/channel"}},
+        "telemetry": {"$ref": "#/$defs/telemetry"},
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "file", "status", "count", "error"],
+            "properties": {
+              "name": {"type": "string"},
+              "file": {"$ref": "#/$defs/str_or_null"},
+              "status": {"enum": ["ok", "denied", "error", "skipped"]},
+              "count": {"type": "integer", "minimum": 0},
+              "error": {"$ref": "#/$defs/str_or_null"}
+            }
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["stage", "target", "message"],
+            "properties": {
+              "stage": {"type": "string"},
+              "target": {"$ref": "#/$defs/str_or_null"},
+              "message": {"type": "string"}
+            }
+          }
+        },
+        "duration_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+
+    "channel": {
+      "type": "object",
+      "required": ["name", "file", "status", "enabled", "log_type", "max_size_bytes", "record_count_total",
+                   "events_in_window", "truncated", "oldest_utc", "newest_utc", "error"],
+      "properties": {
+        "name": {"type": "string"},
+        "file": {"$ref": "#/$defs/str_or_null"},
+        "status": {"enum": ["collected", "empty", "denied", "disabled", "error", "skipped"]},
+        "enabled": {"$ref": "#/$defs/bool_or_null"},
+        "log_type": {"anyOf": [{"enum": ["Administrative", "Operational", "Analytical", "Debug"]}, {"type": "null"}]},
+        "max_size_bytes": {"$ref": "#/$defs/int_or_null"},
+        "record_count_total": {"$ref": "#/$defs/int_or_null"},
+        "events_in_window": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"},
+        "oldest_utc": {"$ref": "#/$defs/ts_utc_or_null"},
+        "newest_utc": {"$ref": "#/$defs/ts_utc_or_null"},
+        "error": {"$ref": "#/$defs/str_or_null"}
+      }
+    },
+
+    "telemetry": {
+      "type": "object",
+      "required": ["audit_policy", "process_cmdline_auditing", "script_block_logging", "firewall_logging",
+                   "sysmon", "srum", "prefetch"],
+      "properties": {
+        "audit_policy": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "array", "items": {
+              "type": "object",
+              "required": ["subcategory", "guid", "inclusion_setting"],
+              "properties": {
+                "subcategory": {"type": "string"},
+                "guid": {"$ref": "#/$defs/str_or_null"},
+                "inclusion_setting": {"type": "string"},
+                "setting_value": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 3}, {"type": "null"}]}
+              }
+            }}
+          ]
+        },
+        "process_cmdline_auditing": {"$ref": "#/$defs/bool_or_null"},
+        "script_block_logging": {"$ref": "#/$defs/bool_or_null"},
+        "firewall_logging": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "array", "items": {
+              "type": "object",
+              "required": ["profile", "enabled", "log_allowed", "log_blocked", "log_file", "log_max_kb"],
+              "properties": {
+                "profile": {"type": "string"},
+                "enabled": {"$ref": "#/$defs/bool_or_null"},
+                "log_allowed": {"$ref": "#/$defs/bool_or_null"},
+                "log_blocked": {"$ref": "#/$defs/bool_or_null"},
+                "log_file": {"$ref": "#/$defs/str_or_null"},
+                "log_max_kb": {"$ref": "#/$defs/int_or_null"}
+              }
+            }}
+          ]
+        },
+        "sysmon": {
+          "type": "object",
+          "required": ["installed", "service", "channel_readable"],
+          "properties": {
+            "installed": {"type": "boolean"},
+            "service": {"$ref": "#/$defs/str_or_null"},
+            "channel_readable": {"$ref": "#/$defs/bool_or_null"}
+          }
+        },
+        "srum": {
+          "type": "object",
+          "required": ["status", "path", "recovered", "error"],
+          "properties": {
+            "status": {"enum": ["copied", "denied", "error", "skipped"]},
+            "path": {"$ref": "#/$defs/str_or_null"},
+            "recovered": {"$ref": "#/$defs/bool_or_null"},
+            "error": {"$ref": "#/$defs/str_or_null"}
+          }
+        },
+        "prefetch": {
+          "type": "object",
+          "required": ["status", "enabled", "error"],
+          "properties": {
+            "status": {"enum": ["ok", "denied", "error", "skipped"]},
+            "enabled": {"$ref": "#/$defs/bool_or_null"},
+            "error": {"$ref": "#/$defs/str_or_null"}
+          }
+        }
+      }
+    },
+
+    "event": {
+      "type": "object",
+      "required": ["ts_utc", "ts_local", "host", "channel", "provider", "event_id", "version", "level", "task",
+                   "opcode", "keywords", "record_id", "pid", "tid", "user_sid", "activity_id", "data", "message"],
+      "properties": {
+        "ts_utc": {"$ref": "#/$defs/ts_utc"},
+        "ts_local": {"$ref": "#/$defs/ts_local"},
+        "host": {"type": "string", "minLength": 1},
+        "channel": {"type": "string", "minLength": 1},
+        "provider": {"type": "string"},
+        "event_id": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "version": {"$ref": "#/$defs/int_or_null"},
+        "level": {"$ref": "#/$defs/int_or_null"},
+        "task": {"$ref": "#/$defs/int_or_null"},
+        "opcode": {"$ref": "#/$defs/int_or_null"},
+        "keywords": {"anyOf": [{"type": "string", "pattern": "^0x[0-9A-Fa-f]+$"}, {"type": "null"}]},
+        "record_id": {"type": "integer", "minimum": 0},
+        "pid": {"$ref": "#/$defs/int_or_null"},
+        "tid": {"$ref": "#/$defs/int_or_null"},
+        "user_sid": {"$ref": "#/$defs/str_or_null"},
+        "activity_id": {"$ref": "#/$defs/str_or_null"},
+        "data": {
+          "type": "object",
+          "additionalProperties": {"type": ["string", "null"]},
+          "propertyNames": {"not": {"enum": ["", "-"]}}
+        },
+        "message": {"anyOf": [{"type": "string", "maxLength": 2048}, {"type": "null"}]},
+        "truncated_fields": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+
+    "snapshot": {
+      "type": "object",
+      "required": ["schema_version", "snapshot", "host", "collected_utc", "elevated", "status", "error", "items"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "snapshot": {"type": "string"},
+        "host": {"type": "string"},
+        "collected_utc": {"$ref": "#/$defs/ts_utc"},
+        "elevated": {"type": "boolean"},
+        "status": {"enum": ["ok", "denied", "error", "skipped"]},
+        "error": {"$ref": "#/$defs/str_or_null"},
+        "items": {"type": "array", "items": {"type": "object"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"snapshot": {"const": "processes"}}},
+         "then": {"properties": {"items": {"items": {"required": ["pid", "ppid", "name", "path", "cmdline", "created_utc", "owner", "session_id"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "services"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "display_name", "state", "start_mode", "path", "account", "pid", "service_type", "description"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "drivers"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "display_name", "state", "start_mode", "path", "service_type"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "scheduled_tasks"}}},
+         "then": {"properties": {"items": {"items": {"required": ["path", "name", "state", "enabled", "hidden", "author", "principal_user", "run_level", "actions", "triggers", "last_run_utc", "next_run_utc", "last_result", "xml"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "tcp_connections"}}},
+         "then": {"properties": {"items": {"items": {"required": ["local_address", "local_port", "remote_address", "remote_port", "state", "pid", "process_name", "process_path", "created_utc"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "udp_endpoints"}}},
+         "then": {"properties": {"items": {"items": {"required": ["local_address", "local_port", "pid", "process_name", "process_path", "created_utc"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "dns_cache"}}},
+         "then": {"properties": {"items": {"items": {"required": ["entry", "name", "type", "data", "ttl", "status", "section"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "network_adapters"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "description", "mac", "status", "interface_index", "ipv4", "ipv6", "gateways", "dns_servers", "dhcp", "profile_name", "network_category"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "firewall_profiles"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "enabled", "default_inbound", "default_outbound", "log_allowed", "log_blocked", "log_file", "log_max_kb"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "firewall_rules"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "display_name", "group", "profile", "program", "service", "protocol", "local_port", "remote_port", "remote_address", "edge_traversal", "policy_source"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "installed_software"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "version", "publisher", "install_date", "install_location", "uninstall_string", "scope", "key"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "autoruns"}}},
+         "then": {"properties": {"items": {"items": {"required": ["location", "name", "command", "scope", "type"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "local_users"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "sid", "enabled", "last_logon_utc", "password_last_set_utc", "description"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "local_admins"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "sid", "object_class", "principal_source"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "hotfixes"}}},
+         "then": {"properties": {"items": {"items": {"required": ["id", "description", "installed_on", "installed_by"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "defender_status"}}},
+         "then": {"properties": {"items": {"items": {"required": ["am_running_mode", "antivirus_enabled", "realtime_enabled", "behavior_monitor_enabled", "ioav_enabled", "tamper_protected", "signature_updated_utc", "quick_scan_end_utc", "full_scan_end_utc", "exclusion_path", "exclusion_process", "exclusion_extension"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "defender_threats"}}},
+         "then": {"properties": {"items": {"items": {"required": ["threat_id", "threat_name", "severity_id", "initial_detection_utc", "last_status_change_utc", "process_name", "resources", "action_success", "user", "status_id"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "smb_shares"}}},
+         "then": {"properties": {"items": {"items": {"required": ["name", "path", "description", "special", "share_type"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "hosts_file"}}},
+         "then": {"properties": {"items": {"items": {"required": ["address", "hostname", "line"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "proxy"}}},
+         "then": {"properties": {"items": {"items": {"required": ["winhttp_proxy", "user_proxy_enable", "user_proxy_server", "user_auto_config_url"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "signatures"}}},
+         "then": {"properties": {"items": {"items": {"required": ["path", "exists", "status", "signer_subject", "issuer", "thumbprint", "is_os_binary"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "prefetch"}}},
+         "then": {"properties": {"items": {"items": {"required": ["file", "executable", "hash", "created_utc", "modified_utc", "size"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "wmi_subscriptions"}}},
+         "then": {"properties": {"items": {"items": {"required": ["kind", "name", "class", "query", "command", "consumer", "filter"]}}}}},
+        {"if": {"properties": {"snapshot": {"const": "ps_history"}}},
+         "then": {"properties": {"items": {"items": {"required": ["user", "line_no", "command"]}}}}}
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# Normalize all text files to LF across Windows, macOS, and Linux.
+* text=auto eol=lf
+
+*.ps1 text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.evtx binary

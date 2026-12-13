@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>windanal</title>
+<link rel="stylesheet" href="css/app.css">
+<!-- Applies the stored theme before first paint (no flash). -->
+<script>
+  try { var t = localStorage.getItem('windanal-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+  // Optional ?theme=light|dark override (not persisted) - handy for screenshots.
+  var q = /[?&]theme=(light|dark)/.exec(location.search); if (q) document.documentElement.dataset.theme = q[1];
+  // On-page error overlay: anything that throws is written into the DOM (textContent) so it is visible/dumpable.
+  window.onerror = function (msg, src, line, col) {
+    var box = document.getElementById('error-overlay');
+    if (box) { var d = document.createElement('div'); d.className = 'errbox'; d.textContent = 'Error: ' + msg + ' (' + String(src).split('/').pop() + ':' + line + ')'; box.appendChild(d); }
+  };
+</script>
+</head>
+<body>
+<header id="app-header">
+  <span class="brand">windanal</span>
+  <div class="host-block" id="host-slot" aria-live="polite"></div>
+  <div class="hmeta" id="meta-slot"></div>
+  <span class="spacer"></span>
+  <button class="btn" id="open-btn" type="button">Open data file&hellip;</button>
+  <input type="file" id="file-input" accept=".json,.js,application/json" hidden>
+  <button class="btn" id="theme-btn" type="button">Theme</button>
+</header>
+<nav id="app-nav" aria-label="Views"></nav>
+<main id="app-main">
+  <div id="filterbar" role="region" aria-label="Global filters"></div>
+  <div id="load-error"></div>
+  <div id="view" tabindex="-1"></div>
+</main>
+<div id="drawer-scrim" hidden></div>
+<aside id="drawer" aria-hidden="true"></aside>
+<div id="error-overlay" role="status"></div>
+
+<script src="vendor/echarts.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/table.js"></script>
+<script src="js/filters.js"></script>
+<script src="js/drawer.js"></script>
+<script src="js/views/overview.js"></script>
+<script src="js/views/timeline.js"></script>
+<script src="js/views/pattern.js"></script>
+<script src="js/views/coverage.js"></script>
+<script src="js/views/explorer.js"></script>
+<script src="js/views/common.js"></script>
+<script src="js/views/programs.js"></script>
+<script src="js/views/network.js"></script>
+<script src="js/views/services.js"></script>
+<script src="js/views/auth.js"></script>
+<script src="js/views/health.js"></script>
+<!-- Written by the analyzer (gitignored). Absent file => friendly empty state. -->
+<script src="data/dashboard_data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

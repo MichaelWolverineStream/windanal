@@ -1,0 +1,32 @@
+name: Feature Request / Detection Rule
+description: Suggest an improvement, new event catalog entry, or detection rule
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - New detection rule or false-positive tuning
+        - Event catalog (events.yaml)
+        - Collector / Telemetry
+        - Dashboard visualization
+        - CLI / Performance
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What gap, noisy finding, or workflow does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: For detection rules, include the relevant Windows event IDs/providers, expected severity, and any MITRE ATT&CK technique IDs.
+    validations:
+      required: true

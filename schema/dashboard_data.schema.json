@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://windanal.local/schema/dashboard_data.schema.json",
+  "title": "windanal dashboard_data.json",
+  "description": "Contract between the analyzer (export.py) and the static dashboard. See docs/data-schema.md section 5.",
+  "type": "object",
+  "required": ["schema_version", "generated_utc", "generator", "host", "timezone", "window", "capabilities", "kpis",
+               "timeline", "activity", "programs", "network", "services", "persistence", "auth", "health",
+               "coverage", "findings", "events"],
+  "$defs": {
+    "ts": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"},
+    "ts_or_null": {"anyOf": [{"$ref": "#/$defs/ts"}, {"type": "null"}]},
+    "s": {"type": ["string", "null"]},
+    "n": {"type": ["number", "null"]},
+    "count": {"type": "integer", "minimum": 0},
+    "category": {"enum": ["auth", "process", "service", "persistence", "network", "firewall", "security_product",
+                          "scripting", "software", "device", "system", "health", "integrity", "other"]},
+    "severity": {"enum": ["info", "low", "medium", "high"]},
+    "series": {"type": "array", "items": {"type": "number", "minimum": 0}},
+    "hourly": {
+      "type": "object",
+      "required": ["start_utc", "hours"],
+      "properties": {"start_utc": {"$ref": "#/$defs/ts"}, "hours": {"type": "integer", "minimum": 1}}
+    },
+    "heat": {"type": "array", "items": {"type": "array", "prefixItems": [
+      {"type": "integer", "minimum": 0, "maximum": 6},
+      {"type": "integer", "minimum": 0, "maximum": 23},
+      {"type": "number", "minimum": 0}], "minItems": 3, "maxItems": 3}},
+    "evidence": {
+      "type": "object",
+      "required": ["type", "key"],
+      "properties": {
+        "type": {"enum": ["event", "snapshot", "srum"]},
+        "key": {"type": "string"},
+        "snapshot": {"type": "string"}
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_utc": {"$ref": "#/$defs/ts"},
+    "generator": {"type": "object", "required": ["name", "version"]},
+    "host": {"type": "object", "required": ["name"]},
+    "timezone": {
+      "type": "object",
+      "required": ["id", "offsets"],
+      "properties": {
+        "id": {"type": "string"},
+        "offsets": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "required": ["from_utc", "offset_minutes"],
+          "properties": {"from_utc": {"$ref": "#/$defs/ts"}, "offset_minutes": {"type": "integer"}}}}
+      }
+    },
+    "window": {
+      "type": "object",
+      "required": ["start_utc", "end_utc", "days", "baseline_end_utc"],
+      "properties": {
+        "start_utc": {"$ref": "#/$defs/ts"},
+        "end_utc": {"$ref": "#/$defs/ts"},
+        "days": {"type": "number"},
+        "baseline_end_utc": {"$ref": "#/$defs/ts"}
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["elevated", "items"],
+      "properties": {
+        "elevated": {"type": "boolean"},
+        "items": {"type": "array", "items": {
+          "type": "object", "required": ["key", "label", "status", "detail", "impact"],
+          "properties": {"status": {"enum": ["ok", "partial", "missing"]}}}}
+      }
+    },
+    "kpis": {
+      "type": "object",
+      "required": ["events_total", "events_critical", "events_error", "events_warning", "findings",
+                   "programs_unique", "destinations_unique", "sessions", "uptime_pct",
+                   "channels_collected", "channels_denied", "channels_disabled"],
+      "properties": {
+        "findings": {"type": "object", "required": ["high", "medium", "low", "info"]},
+        "uptime_pct": {"type": ["number", "null"], "minimum": 0, "maximum": 100}
+      }
+    },
+    "timeline": {
+      "allOf": [{"$ref": "#/$defs/hourly"}],
+      "type": "object",
+      "required": ["start_utc", "hours", "by_category", "by_level", "markers"],
+      "properties": {
+        "by_category": {"type": "object",
+          "propertyNames": {"$ref": "#/$defs/category"},
+          "additionalProperties": {"$ref": "#/$defs/series"}},
+        "by_level": {"type": "object", "required": ["critical", "error", "warning", "info"],
+          "additionalProperties": {"$ref": "#/$defs/series"}},
+        "markers": {"type": "array", "items": {
+          "type": "object", "required": ["t", "kind", "label", "ref"],
+          "properties": {
+            "t": {"$ref": "#/$defs/ts"},
+            "kind": {"enum": ["boot", "shutdown", "unexpected_shutdown", "sleep", "wake", "net_connect",
+                              "net_disconnect", "vpn_connect", "vpn_disconnect", "finding"]},
+            "ref": {"$ref": "#/$defs/s"}}}}
+      }
+    },
+    "activity": {
+      "type": "object",
+      "required": ["heatmap", "active_hours", "daily", "top_apps", "networks"],
+      "properties": {
+        "heatmap": {"type": "object", "required": ["metric", "values"], "properties": {"values": {"$ref": "#/$defs/heat"}}},
+        "active_hours": {"type": "object", "required": ["start", "end", "coverage", "source"],
+          "properties": {"start": {"type": "integer", "minimum": 0, "maximum": 23},
+                         "end": {"type": "integer", "minimum": 0, "maximum": 24},
+                         "source": {"enum": ["learned", "fixed"]}}},
+        "daily": {"type": "array", "items": {
+          "type": "object", "required": ["date", "first_activity_utc", "last_activity_utc", "active_minutes", "segments"],
+          "properties": {
+            "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+            "first_activity_utc": {"$ref": "#/$defs/ts_or_null"},
+            "last_activity_utc": {"$ref": "#/$defs/ts_or_null"},
+            "segments": {"type": "array", "items": {
+              "type": "object", "required": ["start_utc", "end_utc", "state"],
+              "properties": {"start_utc": {"$ref": "#/$defs/ts"}, "end_utc": {"$ref": "#/$defs/ts"},
+                             "state": {"enum": ["active", "locked", "sleep", "off", "unknown"]}}}}}}},
+        "top_apps": {"type": "array", "items": {"type": "object", "required": ["app", "foreground_seconds", "launches", "source"]}},
+        "networks": {"type": "array", "items": {"type": "object", "required": ["name", "kind", "first_seen_utc", "last_seen_utc", "connects"],
+          "properties": {"kind": {"enum": ["wifi", "wired", "vpn", "other"]}}}}
+      }
+    },
+    "programs": {
+      "type": "object",
+      "required": ["items", "edges"],
+      "properties": {
+        "items": {"type": "array", "items": {"type": "object",
+          "required": ["image", "name", "count", "first_seen_utc", "last_seen_utc", "users", "parents", "signed", "signer",
+                       "sources", "rarity", "new_in_detection", "running_now", "foreground_seconds", "bytes_sent", "bytes_recv"]}},
+        "edges": {"type": "array", "items": {"type": "object", "required": ["parent", "child", "count", "first_seen_utc", "new_in_detection"]}}
+      }
+    },
+    "network": {
+      "type": "object",
+      "required": ["egress_by_app", "egress_hourly", "destinations", "ingress", "context", "firewall_changes"],
+      "properties": {
+        "egress_by_app": {"type": "array", "items": {"type": "object",
+          "required": ["app", "bytes_sent", "bytes_recv", "first_seen_utc", "last_seen_utc", "new_in_detection"]}},
+        "egress_hourly": {"anyOf": [{"type": "null"}, {
+          "allOf": [{"$ref": "#/$defs/hourly"}],
+          "type": "object", "required": ["sent", "recv"],
+          "properties": {"sent": {"$ref": "#/$defs/series"}, "recv": {"$ref": "#/$defs/series"}}}]},
+        "destinations": {"type": "array", "items": {"type": "object",
+          "required": ["dest", "port", "protocol", "app", "count", "first_seen_utc", "last_seen_utc", "sources", "new_in_detection"]}},
+        "ingress": {"type": "object", "required": ["listeners", "firewall_allow", "inbound_events"],
+          "properties": {
+            "listeners": {"type": "array", "items": {"type": "object", "required": ["protocol", "address", "port", "pid", "process", "path", "signed", "exposed"]}},
+            "firewall_allow": {"type": "array", "items": {"type": "object", "required": ["name", "program", "service", "protocol", "local_port", "remote_address", "profile"]}},
+            "inbound_events": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "src", "user", "detail"],
+              "properties": {"kind": {"enum": ["rdp", "winrm", "smb", "network_logon", "wfp", "other"]}}}}}},
+        "context": {"type": "array", "items": {"type": "object", "required": ["t", "event", "kind", "name", "detail"],
+          "properties": {"event": {"enum": ["connect", "disconnect"]}, "kind": {"enum": ["wifi", "wired", "vpn", "other"]}}}},
+        "firewall_changes": {"type": "array", "items": {"type": "object", "required": ["t", "action", "rule", "app", "detail"],
+          "properties": {"action": {"enum": ["add", "modify", "delete", "setting"]}}}}
+      }
+    },
+    "services": {
+      "type": "object",
+      "required": ["inventory", "changes", "flapping"],
+      "properties": {
+        "inventory": {"type": "array", "items": {"type": "object",
+          "required": ["name", "display_name", "state", "start_mode", "path", "account", "signed", "signer", "user_writable_path"]}},
+        "changes": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "service", "detail", "severity"],
+          "properties": {"kind": {"enum": ["installed", "start_type", "failure", "state"]}, "severity": {"$ref": "#/$defs/severity"}}}},
+        "flapping": {"type": "array", "items": {"type": "object", "required": ["service", "state_changes", "failures"]}}
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "required": ["tasks", "autoruns", "installs", "wmi"],
+      "properties": {
+        "tasks": {"type": "array", "items": {"type": "object",
+          "required": ["path", "state", "author", "actions", "triggers", "last_run_utc", "last_result", "hidden", "changed_in_window"]}},
+        "autoruns": {"type": "array", "items": {"type": "object", "required": ["location", "name", "command", "signed", "signer"]}},
+        "installs": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "name", "version", "publisher", "detail"],
+          "properties": {"kind": {"enum": ["msi_install", "msi_uninstall", "appx", "driver", "update", "other"]}}}},
+        "wmi": {"type": "array", "items": {"type": "object", "required": ["kind", "name", "detail"],
+          "properties": {"kind": {"enum": ["filter", "consumer", "binding", "event"]}}}}
+      }
+    },
+    "auth": {
+      "type": "object",
+      "required": ["logons_hourly", "failures", "failures_heatmap", "sources", "users", "account_changes"],
+      "properties": {
+        "logons_hourly": {"allOf": [{"$ref": "#/$defs/hourly"}], "type": "object", "required": ["by_type"],
+          "properties": {"by_type": {"type": "object", "additionalProperties": {"$ref": "#/$defs/series"}}}},
+        "failures": {"type": "array", "items": {"type": "object", "required": ["t", "user", "src", "status", "reason", "logon_type"]}},
+        "failures_heatmap": {"$ref": "#/$defs/heat"},
+        "sources": {"type": "array", "items": {"type": "object",
+          "required": ["src", "success", "failure", "users", "first_seen_utc", "last_seen_utc", "new_in_detection"]}},
+        "users": {"type": "array", "items": {"type": "object",
+          "required": ["user", "logons", "failures", "privileged", "types", "first_seen_utc", "last_seen_utc"]}},
+        "account_changes": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "target", "actor", "detail"]}}
+      }
+    },
+    "health": {
+      "type": "object",
+      "required": ["by_provider", "crashes", "system_events"],
+      "properties": {
+        "by_provider": {"type": "array", "items": {"type": "object",
+          "required": ["channel", "provider", "critical", "error", "warning", "first_seen_utc", "last_seen_utc",
+                       "days_present", "new_in_detection", "top_event_ids"]}},
+        "crashes": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "app", "module", "exception"],
+          "properties": {"kind": {"enum": ["crash", "hang"]}}}},
+        "system_events": {"type": "array", "items": {"type": "object", "required": ["t", "kind", "detail"],
+          "properties": {"kind": {"enum": ["bugcheck", "unexpected_shutdown", "disk", "whea", "other"]}}}}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["channels", "gaps"],
+      "properties": {
+        "channels": {"type": "array", "items": {"type": "object",
+          "required": ["name", "status", "enabled", "events_in_window", "oldest_utc", "newest_utc", "covers_window", "max_size_bytes"],
+          "properties": {"status": {"enum": ["collected", "empty", "denied", "disabled", "error", "skipped"]}}}},
+        "gaps": {"type": "array", "items": {"type": "object", "required": ["channel", "start_utc", "end_utc", "hours", "note"]}}
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "rule", "title", "severity", "score", "attack", "category", "t_start", "t_end",
+                     "entity", "why", "count", "evidence"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^F\\d{4,}$"},
+          "severity": {"$ref": "#/$defs/severity"},
+          "score": {"type": "number", "minimum": 0, "maximum": 100},
+          "attack": {"type": "array", "items": {"type": "string", "pattern": "^T\\d{4}(\\.\\d{3})?$"}},
+          "category": {"$ref": "#/$defs/category"},
+          "t_start": {"$ref": "#/$defs/ts_or_null"},
+          "t_end": {"$ref": "#/$defs/ts_or_null"},
+          "count": {"type": "integer", "minimum": 1},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+        }
+      }
+    },
+    "events": {
+      "type": "object",
+      "required": ["total", "included", "cap", "selection", "dicts", "columns", "rows"],
+      "properties": {
+        "total": {"$ref": "#/$defs/count"},
+        "included": {"$ref": "#/$defs/count"},
+        "cap": {"$ref": "#/$defs/count"},
+        "dicts": {"type": "object", "required": ["channel", "provider", "category", "subcategory"],
+          "additionalProperties": {"type": "array", "items": {"type": ["string", "null"]}}},
+        "columns": {"const": ["t", "channel", "provider", "event_id", "level", "category", "subcategory", "record_id",
+                              "summary", "user", "image", "src", "dst", "detail", "findings"]},
+        "rows": {"type": "object",
+          "required": ["t", "channel", "provider", "event_id", "level", "category", "subcategory", "record_id",
+                       "summary", "user", "image", "src", "dst", "detail", "findings"],
+          "additionalProperties": {"type": "array"}}
+      }
+    }
+  }
+}

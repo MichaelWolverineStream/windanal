@@ -1,0 +1,40 @@
+# Collected / derived data — contains command lines, script blocks, usernames, IPs.
+# NEVER commit or publish.
+output/
+dashboard/data/
+*.evtx
+SRUDB.dat
+sru/
+telemetry-backup-*.json
+
+# Third-party Sysmon configs (e.g. SwiftOnSecurity sysmon-config, CC BY 4.0): fetch from upstream, keep local.
+config/sysmon*.xml
+
+# Local allowlist overrides (copy from config/allowlist.yaml.example to customize)
+config/allowlist.yaml
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Test artefacts
+tests/_out/
+
+# OS / editor / local env
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.bak
+.env
+.env.*
